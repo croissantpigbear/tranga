@@ -168,6 +168,7 @@ public partial class ActivityController(MangaContext context) : ControllerBase
         ["DownloadCoverFromMangaconnectorWorker"] = "Downloading cover",
         ["FetchExtraMetadataWorker"] = "Fetching series details (MangaUpdates)",
         ["RewriteComicInfoWorker"] = "Updating reader metadata in files",
+        ["RewriteRecentComicInfoWorker"] = "Finding recently downloaded chapters to update",
         ["MoveFileOrFolderWorker"] = "Moving files",
         ["RefreshLibrariesWorker"] = "Asking Komga/Kavita to rescan",
         ["CheckForNewChaptersWorker"] = "Check all manga for new chapters",
@@ -191,7 +192,12 @@ public partial class ActivityController(MangaContext context) : ControllerBase
     {
         string type = w.GetType().Name;
         if (Titles.TryGetValue(type, out string? title))
-            return w is RewriteComicInfoWorker { MangaId: null } ? "Updating reader metadata in all files" : title;
+            return w switch
+            {
+                RewriteComicInfoWorker { ChapterIds: not null } => "Updating reader metadata in recently downloaded chapters",
+                RewriteComicInfoWorker { MangaId: null } => "Updating reader metadata in all files",
+                _ => title
+            };
         string words = CamelCase().Replace(type.Replace("Worker", ""), " $1").Trim();
         return words.Length > 0 ? char.ToUpper(words[0]) + words[1..].ToLowerInvariant() : type;
     }

@@ -96,6 +96,59 @@ public class ComicInfoController(MangaContext mangaContext, ExtraMetadataContext
         return TypedResults.Ok(new PreviewDto(chapter.Key, ComicInfoBuilder.Build(chapter, manga, extra, pages, source), inFile));
     }
 
+    /// <summary>Settings and last result of the scheduled update of recently downloaded chapters</summary>
+    /// <param name="Enabled">Runs on its schedule (Settings → Schedules, default every 24 hours)</param>
+    /// <param name="Days">Chapters downloaded in the last this many days are updated</param>
+    /// <param name="LastRunUtc">When it last ran (null: never)</param>
+    /// <param name="LastCount">Chapters the last run updated</param>
+    /// <param name="NextRunUtc">When it runs next</param>
+    /// <param name="IntervalMinutes">How often it runs</param>
+    public record RecentStatusDto(bool Enabled, int Days, DateTime? LastRunUtc, int LastCount, DateTime NextRunUtc, int IntervalMinutes);
+
+    /// <summary>New settings for the scheduled update of recently downloaded chapters</summary>
+    /// <param name="Enabled">Switch it on or off</param>
+    /// <param name="Days">1–30</param>
+    public record RecentSettingsDto(bool Enabled, int Days);
+
+    private static RecentStatusDto RecentStatus()
+    {
+        Workers.PeriodicWorkers.RecentComicInfoSettings.Data d = Workers.PeriodicWorkers.RecentComicInfoSettings.Current;
+        Workers.IPeriodic job = Tranga.RewriteRecentComicInfoWorker;
+        return new RecentStatusDto(d.Enabled, d.Days, d.LastRunUtc, d.LastCount, job.NextExecution, (int)job.Interval.TotalMinutes);
+    }
+
+    /// <summary>
+    /// Settings and last result of the scheduled update of recently downloaded chapters
+    /// </summary>
+    /// <response code="200"></response>
+    [HttpGet("Recent")]
+    [ProducesResponseType<RecentStatusDto>(Status200OK, "application/json")]
+    public Ok<RecentStatusDto> GetRecent() => TypedResults.Ok(RecentStatus());
+
+    /// <summary>
+    /// Switches the scheduled update of recently downloaded chapters on or off, and sets how many days count as recent
+    /// </summary>
+    /// <response code="200">Saved</response>
+    /// <response code="400">Days out of range (1–30)</response>
+    [HttpPut("Recent")]
+    [ProducesResponseType<RecentStatusDto>(Status200OK, "application/json")]
+    [ProducesResponseType<string>(Status400BadRequest, "text/plain")]
+    public Results<Ok<RecentStatusDto>, BadRequest<string>> SetRecent([FromBody] RecentSettingsDto settings)
+    {
+        if (settings.Days is < Workers.PeriodicWorkers.RecentComicInfoSettings.MinDays or > Workers.PeriodicWorkers.RecentComicInfoSettings.MaxDays)
+            return TypedResults.BadRequest($"Days must be between {Workers.PeriodicWorkers.RecentComicInfoSettings.MinDays} and {Workers.PeriodicWorkers.RecentComicInfoSettings.MaxDays}.");
+        bool switchedOn = settings.Enabled && !Workers.PeriodicWorkers.RecentComicInfoSettings.Current.Enabled;
+        Workers.PeriodicWorkers.RecentComicInfoSettings.Update(d =>
+        {
+            d.Enabled = settings.Enabled;
+            d.Days = settings.Days;
+        });
+        // Switching it on runs it once now, rather than waiting up to a day
+        if (switchedOn)
+            API.Scheduling.TaskSchedules.RequestRunNow(nameof(Tranga.RewriteRecentComicInfoWorker));
+        return TypedResults.Ok(RecentStatus());
+    }
+
     /// <summary>
     /// Rewrites ComicInfo.xml in all downloaded chapters of a Manga (in the background)
     /// </summary>

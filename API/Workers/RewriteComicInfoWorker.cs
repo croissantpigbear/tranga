@@ -12,11 +12,15 @@ namespace API.Workers;
 /// metadata. Queued from the API, and automatically when a Manga's extra details are stored after chapters were downloaded.
 /// Stops before the worker timeout and queues itself again for the rest.
 /// </summary>
-public class RewriteComicInfoWorker(string? mangaId = null, int skip = 0, IEnumerable<BaseWorker>? dependsOn = null)
+public class RewriteComicInfoWorker(string? mangaId = null, int skip = 0, IEnumerable<BaseWorker>? dependsOn = null,
+    IReadOnlyList<string>? onlyChapterIds = null)
     : BaseWorkerWithContexts(dependsOn)
 {
     /// <summary>null = all Manga</summary>
     public string? MangaId { get; } = mangaId;
+
+    /// <summary>Only these chapters (e.g. the recently downloaded ones); null = by <see cref="MangaId"/></summary>
+    public IReadOnlyList<string>? ChapterIds { get; } = onlyChapterIds;
 
     /// <summary>Progress of the current or last run (shown in the website)</summary>
     public static class Progress
@@ -55,17 +59,21 @@ public class RewriteComicInfoWorker(string? mangaId = null, int skip = 0, IEnume
     public static bool IsQueued(string? mangaId) =>
         Tranga.GetKnownWorkers().Concat(Tranga.GetRunningWorkers())
             .OfType<RewriteComicInfoWorker>()
-            .Any(w => w.State is >= WorkerExecutionState.Created and < WorkerExecutionState.Completed && (w.MangaId is null || w.MangaId == mangaId));
+            .Any(w => w.State is >= WorkerExecutionState.Created and < WorkerExecutionState.Completed && w.ChapterIds is null
+                      && (w.MangaId is null || w.MangaId == mangaId));
 
     protected override async Task<BaseWorker[]> DoWorkInternal()
     {
         IQueryable<Chapter> query = MangaContext.Chapters.Where(c => c.Downloaded);
-        if (MangaId is not null)
+        if (ChapterIds is not null)
+            query = query.Where(c => ChapterIds.Contains(c.Key));
+        else if (MangaId is not null)
             query = query.Where(c => c.ParentMangaId == MangaId);
         List<string> chapterIds = await query.OrderBy(c => c.ParentMangaId).ThenBy(c => c.Key)
             .Select(c => c.Key).ToListAsync(CancellationToken);
 
-        bool trackProgress = MangaId is null;
+        // The progress shown in Reader metadata is for "update all downloaded chapters"
+        bool trackProgress = MangaId is null && ChapterIds is null;
         if (trackProgress)
             Progress.Start(chapterIds.Count, continuing: skip > 0);
 
@@ -94,10 +102,10 @@ public class RewriteComicInfoWorker(string? mangaId = null, int skip = 0, IEnume
         if (trackProgress)
             Progress.Finish(more);
         Log.InfoFormat("Rewrote ComicInfo.xml in {0} of {1} chapters{2}.", index - skip, chapterIds.Count - skip,
-            MangaId is null ? "" : $" of {MangaId}");
+            ChapterIds is not null ? " (recently downloaded)" : MangaId is null ? "" : $" of {MangaId}");
 
         if (more)
-            return [new RewriteComicInfoWorker(MangaId, index)];
+            return [new RewriteComicInfoWorker(MangaId, index, onlyChapterIds: ChapterIds)];
         if (touchedFolders.Count > 0)
             return [new RefreshLibrariesWorker()]; // ask Kavita/Komga to rescan
         return [];
@@ -143,5 +151,5 @@ public class RewriteComicInfoWorker(string? mangaId = null, int skip = 0, IEnume
         }
     }
 
-    public override string ToString() => $"{base.ToString()} {MangaId ?? "all"}";
+    public override string ToString() => $"{base.ToString()} {(ChapterIds is not null ? $"{ChapterIds.Count} recent" : MangaId ?? "all")}";
 }

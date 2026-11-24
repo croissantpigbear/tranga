@@ -47,6 +47,7 @@ public static class Tranga
     internal static readonly FillExtraMetadataWorker FillExtraMetadataWorker = new();
     internal static readonly SyncKavitaCoversWorker SyncKavitaCoversWorker = new();
     internal static readonly CheckLuaUpdatesWorker CheckLuaUpdatesWorker = new();
+    internal static readonly RewriteRecentComicInfoWorker RewriteRecentComicInfoWorker = new();
     // ReSharper restore MemberCanBePrivate.Global
 
     internal static readonly RateLimitHandler RateLimitHandler = new();
@@ -80,6 +81,7 @@ public static class Tranga
         AddWorker(FillExtraMetadataWorker);
         AddWorker(SyncKavitaCoversWorker);
         AddWorker(CheckLuaUpdatesWorker);
+        AddWorker(RewriteRecentComicInfoWorker);
         
         if(Constants.UpdateChaptersDownloadedBeforeStarting)
             AddWorker(UpdateChaptersDownloadedWorker);
