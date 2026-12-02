@@ -125,8 +125,55 @@ public class MangaDex : MangaConnector
         return ParseMangaFromJToken(data);
     }
 
+    /// <summary>
+    /// Whether the last chapter list of each series (by its MangaDex id) was read completely. An empty list after a
+    /// failed request must not be mistaken for "MangaDex removed every chapter".
+    /// </summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _lastFeedComplete = new();
+    internal bool LastChapterListComplete(string idOnSite) => _lastFeedComplete.GetValueOrDefault(idOnSite);
+
     public override (Chapter, MangaConnectorId<Chapter>)[] GetChapters(MangaConnectorId<Manga> mangaId, string? language = null)
     {
+        _lastFeedComplete[mangaId.IdOnConnectorSite] = false;
+        (Chapter, MangaConnectorId<Chapter>)[] result = GetChaptersInternal(mangaId, language, out bool complete);
+        _lastFeedComplete[mangaId.IdOnConnectorSite] = complete;
+        return result;
+    }
+
+    /// <summary>
+    /// The official English release of each series that has one (MangaDex's "engtl" link), 100 series per request.
+    /// Series without one are left out. Null if MangaDex couldn't be asked.
+    /// </summary>
+    internal Dictionary<string, string>? GetOfficialEnglishLinks(IReadOnlyList<string> mangaDexIds)
+    {
+        Dictionary<string, string> found = new();
+        foreach (string[] batch in mangaDexIds.Distinct().Chunk(Limit))
+        {
+            string requestUrl = $"https://api.mangadex.org/manga?limit={Limit}&" +
+                                string.Join('&', batch.Select(id => $"ids%5B%5D={id}")) +
+                                "&contentRating%5B%5D=safe&contentRating%5B%5D=suggestive&contentRating%5B%5D=erotica&contentRating%5B%5D=pornographic";
+            HttpResponseMessage result = downloadClient.MakeRequest(requestUrl, RequestType.MangaInfo).Result;
+            if (!result.IsSuccessStatusCode)
+            {
+                Log.Warn($"MangaDex: couldn't check for official releases ({(int)result.StatusCode})");
+                return null;
+            }
+            using StreamReader sr = new(result.Content.ReadAsStream());
+            JObject jObject = JObject.Parse(sr.ReadToEnd());
+            if (jObject["data"] is not JArray data)
+                return null;
+            foreach (JToken manga in data)
+                if (manga.Value<string>("id") is { } id
+                    && manga["attributes"]?["links"]?["engtl"]?.Value<string>() is { Length: > 0 } url
+                    && Uri.TryCreate(url, UriKind.Absolute, out _))
+                    found[id] = url;
+        }
+        return found;
+    }
+
+    private (Chapter, MangaConnectorId<Chapter>)[] GetChaptersInternal(MangaConnectorId<Manga> mangaId, string? language, out bool complete)
+    {
+        complete = false;
         Log.InfoFormat("Getting Chapters: {0}", mangaId.IdOnConnectorSite);
         List<(Chapter, MangaConnectorId<Chapter>)> chapters = new ();
         
@@ -174,6 +221,7 @@ public class MangaDex : MangaConnector
         }
         
         Log.InfoFormat("Request for chapters for {0} yielded {1} results.", mangaId.Obj.Name, chapters.Count);
+        complete = true;
         return chapters.ToArray();
     }
 
@@ -278,6 +326,8 @@ public class MangaDex : MangaConnector
                     "ebj" => "eBookJapan",
                     "mal" => "MyAnimeList",
                     "cdj" => "CDJapan",
+                    "engtl" => "Official English",
+                    "raw" => "Official (original)",
                     _ => kv.Key
                 };
                 return new Link(key, url);

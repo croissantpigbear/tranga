@@ -3,6 +3,7 @@ using API.MangaConnectors;
 using API.Schema.ActionsContext;
 using API.Schema.ActionsContext.Actions;
 using API.Schema.MangaContext;
+using API.Schema.NotificationsContext;
 using Microsoft.EntityFrameworkCore;
 
 namespace API.Workers.MangaDownloadWorkers;
@@ -27,11 +28,14 @@ public class RetrieveMangaChaptersFromMangaconnectorWorker(MangaConnectorId<Mang
     private MangaContext MangaContext = null!;
     [SuppressMessage("ReSharper", "InconsistentNaming")]
     private ActionsContext ActionsContext = null!;
+    [SuppressMessage("ReSharper", "InconsistentNaming")]
+    private NotificationsContext NotificationsContext = null!;
 
     protected override void SetContexts(IServiceScope serviceScope)
     {
         MangaContext = GetContext<MangaContext>(serviceScope);
         ActionsContext = GetContext<ActionsContext>(serviceScope);
+        NotificationsContext = GetContext<NotificationsContext>(serviceScope);
     }
     
     protected override async Task<BaseWorker[]> DoWorkInternal()
@@ -57,9 +61,38 @@ public class RetrieveMangaChaptersFromMangaconnectorWorker(MangaConnectorId<Mang
         Manga manga = mangaConnectorId.Obj;
         
         // Retrieve available Chapters from Connector
-        (Chapter chapter, MangaConnectorId<Chapter> chapterId)[] allChapters =
-            mangaConnector.GetChapters(mangaConnectorId, language).DistinctBy(c => c.Item1.Key).ToArray();
+        (Chapter chapter, MangaConnectorId<Chapter> chapterId)[] listed = mangaConnector.GetChapters(mangaConnectorId, language);
+        (Chapter chapter, MangaConnectorId<Chapter> chapterId)[] allChapters = listed.DistinctBy(c => c.Item1.Key).ToArray();
         Log.DebugFormat("Got {0} chapters from connector.", allChapters.Length);
+
+        // MangaDex removes fan translations once a series is licensed: notice chapters that vanished from its list
+        Notification? removedNotice = null;
+        if (mangaConnector is MangaDex mangaDex && mangaConnectorId.UseForDownload
+            && mangaDex.LastChapterListComplete(mangaConnectorId.IdOnConnectorSite))
+        {
+            List<MangaConnectorId<Chapter>> known = manga.Chapters
+                .SelectMany(c => c.MangaConnectorIds)
+                .Where(id => id.MangaConnectorName == mangaConnector.Name)
+                .ToList();
+            List<MangaConnectorId<Chapter>> removed = API.Downloads.LicenseWatch.Missing(known, id => id.IdOnConnectorSite,
+                listed.Select(c => c.chapterId.IdOnConnectorSite));
+            if (removed.Count > 0)
+            {
+                List<MangaConnectorId<Chapter>> notDownloaded = removed.Where(r => !r.Obj.Downloaded).ToList();
+                // They can't be downloaded from MangaDex any more; another website (if linked) takes over
+                foreach (MangaConnectorId<Chapter> r in notDownloaded)
+                    r.UseForDownload = false;
+                Log.Info($"{manga.Name}: {removed.Count} chapters are no longer on MangaDex ({notDownloaded.Count} not downloaded).");
+                if (API.Downloads.LicenseWatch.MarkRemoved(manga.Key, removed.Count, notDownloaded.Count))
+                    removedNotice = new Notification(
+                        Shorten($"Removed from MangaDex: {manga.Name}", 128),
+                        Shorten($"{removed.Count} {(removed.Count == 1 ? "chapter is" : "chapters are")} no longer on MangaDex" +
+                                (notDownloaded.Count > 0 ? $" ({notDownloaded.Count} not downloaded yet)" : "") +
+                                ". This usually means an official English release; fan translations may stop. " +
+                                "Add the series from another website in Tranga to keep it going.", 512),
+                        NotificationUrgency.High);
+            }
+        }
         
         // Filter for new Chapters
         List<(Chapter chapter, MangaConnectorId<Chapter> chapterId)> newChapters = allChapters.Where<(Chapter chapter, MangaConnectorId<Chapter> chapterId)>(ch =>
@@ -115,12 +148,21 @@ public class RetrieveMangaChaptersFromMangaconnectorWorker(MangaConnectorId<Mang
         if(await MangaContext.Sync(CancellationToken, GetType(), "Chapters retrieved") is { success: false } mangaContextException)
             Log.ErrorFormat("Failed to save database changes: {0}", mangaContextException.exceptionMessage);
 
+        if (removedNotice is not null)
+        {
+            await NotificationsContext.Notifications.AddAsync(removedNotice, CancellationToken);
+            if (await NotificationsContext.Sync(CancellationToken, GetType(), "Chapters removed from MangaDex") is { success: false } ne)
+                Log.Error($"Failed to save notification: {ne.exceptionMessage}");
+        }
+
         ActionsContext.Actions.Add(new ChaptersRetrievedActionRecord(manga));
         if(await ActionsContext.Sync(CancellationToken, GetType(), "Chapters retrieved") is { success: false } actionsContextException)
             Log.ErrorFormat("Failed to save database changes: {0}", actionsContextException.exceptionMessage);
 
         return [];
     }
+
+    private static string Shorten(string s, int max) => s.Length <= max ? s : s[..(max - 1)] + "…";
 
     public override string ToString() => $"{base.ToString()} {_mangaConnectorIdId}";
 }
