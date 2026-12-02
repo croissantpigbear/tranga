@@ -52,6 +52,11 @@ public static class Tranga
 
     internal static readonly RateLimitHandler RateLimitHandler = new();
 
+    /// <summary>True until the start-up jobs are done (the website shows a "starting" notice meanwhile)</summary>
+    public static bool Starting { get; private set; } = true;
+    public static readonly DateTime StartedUtc = DateTime.UtcNow;
+    internal static void StartupFinished() => Starting = false;
+
     internal static void StartupTasks()
     {
         API.Scheduling.TaskSchedules.Apply();
@@ -66,6 +71,9 @@ public static class Tranga
         while (RunningWorkers.Any(w => w.Key.State < WorkerExecutionState.Completed))
             Thread.Sleep(1000);
         Log.Info("Start complete!");
+        // The daily check just ran: don't run it again straight away when the scheduled jobs start
+        if (Constants.UpdateChaptersDownloadedBeforeStarting)
+            UpdateChaptersDownloadedWorker.LastExecution = DateTime.UtcNow;
         // After startup (it may read websites): move manga off removed built-in websites
         RelinkRetiredWebsitesWorker.Queue();
     }

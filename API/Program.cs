@@ -253,8 +253,25 @@ catch (Exception e)
 {
     log.Error("Loading FMD2 modules failed", e);
 }
-Tranga.StartupTasks();
-Tranga.AddDefaultWorkers();
+// Start-up jobs (clean-ups, checking which chapter files are on disk) run in the background once the web server is
+// listening, so the website works straight away instead of showing an error page until they're done. Downloads and
+// the other scheduled jobs start after them, as before.
+app.Lifetime.ApplicationStarted.Register(() => _ = Task.Run(() =>
+{
+    try
+    {
+        Tranga.StartupTasks();
+        Tranga.AddDefaultWorkers();
+    }
+    catch (Exception e)
+    {
+        log.Error("Start-up jobs failed", e);
+    }
+    finally
+    {
+        Tranga.StartupFinished();
+    }
+}));
 
 log.Info("Running app.");
 await app.RunAsync();

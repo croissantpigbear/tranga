@@ -48,6 +48,31 @@ public partial class ActivityController(MangaContext context) : ControllerBase
         string? ChapterNumber, string? Source, float? Progress, string? ProgressDescription, bool Periodic,
         DateTime? LastRunUtc, DateTime? NextRunUtc, double? IntervalMinutes);
 
+    /// <summary>Whether Tranga is still doing its start-up jobs</summary>
+    /// <param name="Starting">True until the start-up jobs are done; downloads begin after them</param>
+    /// <param name="StartedUtc">When the API started</param>
+    /// <param name="Step">What it's doing now, in plain words</param>
+    /// <param name="Progress">0–1, if known</param>
+    public record StartupStatusDto(bool Starting, DateTime StartedUtc, string? Step, float? Progress);
+
+    /// <summary>
+    /// Whether Tranga is still starting (checking chapter files on disk, clean-ups). The website shows a notice meanwhile.
+    /// </summary>
+    /// <response code="200"></response>
+    [HttpGet("Startup")]
+    [ProducesResponseType<StartupStatusDto>(Status200OK, "application/json")]
+    public Ok<StartupStatusDto> Startup()
+    {
+        if (!Tranga.Starting)
+            return TypedResults.Ok(new StartupStatusDto(false, Tranga.StartedUtc, null, null));
+        BaseWorker? check = Tranga.GetRunningWorkers()
+            .FirstOrDefault(w => w is Workers.PeriodicWorkers.UpdateChaptersDownloadedWorker && w.State < WorkerExecutionState.Completed);
+        return TypedResults.Ok(check is not null
+            ? new StartupStatusDto(true, Tranga.StartedUtc, check.ProgressDescription ?? "Checking which chapters are on disk",
+                check.Progress > 0 ? check.Progress : null)
+            : new StartupStatusDto(true, Tranga.StartedUtc, "Getting ready", null));
+    }
+
     /// <summary>
     /// Recent log lines (kept in memory: the last 5000 lines since the API started)
     /// </summary>
