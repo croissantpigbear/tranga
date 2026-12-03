@@ -203,7 +203,8 @@ public class MangaContext(DbContextOptions<MangaContext> options) : TrangaBaseCo
             return SeriesMatch.None;
 
         HashSet<string> linksA = a.Links.Where(IsSeriesLink).Select(NormalizeLink).ToHashSet();
-        bool sameLink = b.Links.Where(IsSeriesLink).Select(NormalizeLink).Any(linksA.Contains);
+        bool sameLink = muA.Overlaps(muB) // however the MangaUpdates link is written
+                        || b.Links.Where(IsSeriesLink).Select(NormalizeLink).Any(linksA.Contains);
 
         string nameA = NormalizeTitle(a.Name), nameB = NormalizeTitle(b.Name);
         bool sameName = a.Key == b.Key || (nameA.Length > 0 && nameA == nameB);
