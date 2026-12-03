@@ -69,7 +69,8 @@ public sealed class LuaHost
         }
     }
 
-    public string Body() => LuaText.ToLua(_last.Body);
+    // The bytes as they are when the body is UTF-8 or binary (Lua strings are bytes; see LuaText), else the decoded text
+    public string Body() => _last.Raw is { } raw ? LuaText.FromBytes(raw) : LuaText.ToLua(_last.Body);
     public string LastUrl() => LuaText.ToLua(_last.FinalUrl);
     public string ResponseHeaders() => LuaText.ToLua(_last.Headers);
 

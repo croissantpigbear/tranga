@@ -43,7 +43,9 @@ internal static class LuaHttp
             ? BrowserUserAgent
             : Tranga.Settings.UserAgent;
 
-    internal record Response(int Status, string Body, string FinalUrl, string Headers);
+    /// <param name="Raw">The body's bytes, when it's UTF-8 or has no character set (binary files too): handed to Lua as
+    /// they are, like FMD2 does (a module may read a binary file byte by byte, e.g. Hitomi's .nozomi index)</param>
+    internal record Response(int Status, string Body, string FinalUrl, string Headers, byte[]? Raw = null);
 
     private static readonly HashSet<string> ContentHeaders = new(StringComparer.OrdinalIgnoreCase)
         { "Content-Type", "Content-Length", "Content-Encoding", "Content-Language", "Content-Disposition" };
@@ -123,12 +125,29 @@ internal static class LuaHttp
     private static Response Read(HttpResponseMessage response, string url)
     {
         byte[] bytes = response.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult();
-        string body = Decode(bytes, response.Content.Headers.ContentType?.CharSet);
+        string? charset = response.Content.Headers.ContentType?.CharSet?.Trim('"', ' ');
+        string body = Decode(bytes, charset);
+        // UTF-8 or no character set: Lua gets the bytes as they are (without a byte order mark)
+        bool utf8 = string.IsNullOrWhiteSpace(charset) || IsUtf8(charset);
+        byte[]? raw = !utf8 ? null
+            : bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? bytes[3..] : bytes;
         StringBuilder headers = new();
         foreach (KeyValuePair<string, IEnumerable<string>> h in response.Headers.Concat(response.Content.Headers))
             headers.Append(h.Key).Append(": ").Append(string.Join(", ", h.Value)).Append('\n');
         string finalUrl = response.RequestMessage?.RequestUri?.ToString() ?? url;
-        return new Response((int)response.StatusCode, body, finalUrl, headers.ToString());
+        return new Response((int)response.StatusCode, body, finalUrl, headers.ToString(), raw);
+    }
+
+    private static bool IsUtf8(string charset)
+    {
+        try
+        {
+            return Encoding.GetEncoding(charset) is UTF8Encoding;
+        }
+        catch (ArgumentException)
+        {
+            return true; // unknown charset: treated as UTF-8 (see Decode)
+        }
     }
 
     private static string Decode(byte[] bytes, string? charset)

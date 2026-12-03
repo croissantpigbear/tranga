@@ -7,7 +7,8 @@ namespace API.LuaModules;
 /// <summary>
 /// FMD2's MODULE.Storage: values a module keeps between calls (e.g. MangaFire remembers in GetInfo which chapter list
 /// it used, and needs it again when the pages are fetched). Kept per module id and saved to lua/storage.json so it
-/// survives restarts.
+/// survives restarts. FMD2 forgets it when the program closes; Tranga runs for weeks, so a value is forgotten 24 hours
+/// after it was set (Hitomi caches its image server settings, which change, and would otherwise use them for weeks).
 /// </summary>
 internal static class LuaModuleStorage
 {
@@ -17,6 +18,10 @@ internal static class LuaModuleStorage
     private static string FilePath => Path.Join(LuaModuleStore.Root, "storage.json");
     private static readonly Lock FileLock = new();
     private static ConcurrentDictionary<string, ConcurrentDictionary<string, string>>? _values;
+    private static readonly TimeSpan MaxAge = TimeSpan.FromHours(24);
+    /// <summary>When each value was set ("module\nkey"); values read from the file count from the file's last change</summary>
+    private static readonly ConcurrentDictionary<string, DateTime> SetAt = new();
+    private static DateTime _loadedFileTime = DateTime.UtcNow;
 
     private static ConcurrentDictionary<string, ConcurrentDictionary<string, string>> Values
     {
@@ -31,6 +36,8 @@ internal static class LuaModuleStorage
                 ConcurrentDictionary<string, ConcurrentDictionary<string, string>> loaded = new();
                 try
                 {
+                    if (File.Exists(FilePath))
+                        _loadedFileTime = File.GetLastWriteTimeUtc(FilePath);
                     if (File.Exists(FilePath)
                         && JsonConvert.DeserializeObject<Dictionary<string, Dictionary<string, string>>>(File.ReadAllText(FilePath)) is { } saved)
                         foreach ((string module, Dictionary<string, string> values) in saved)
@@ -45,10 +52,19 @@ internal static class LuaModuleStorage
         }
     }
 
-    public static string Get(string moduleId, string key) =>
-        Values.TryGetValue(moduleId, out ConcurrentDictionary<string, string>? values) && values.TryGetValue(key, out string? value)
-            ? value
-            : "";
+    public static string Get(string moduleId, string key)
+    {
+        if (!Values.TryGetValue(moduleId, out ConcurrentDictionary<string, string>? values) || !values.TryGetValue(key, out string? value))
+            return "";
+        DateTime setAt = SetAt.GetOrAdd($"{moduleId}\n{key}", _loadedFileTime);
+        if (DateTime.UtcNow - setAt <= MaxAge)
+            return value;
+        // Too old: forgotten (the module fetches it again)
+        values.TryRemove(key, out _);
+        SetAt.TryRemove($"{moduleId}\n{key}", out _);
+        Save();
+        return "";
+    }
 
     public static void Set(string moduleId, string key, string value)
     {
@@ -56,11 +72,17 @@ internal static class LuaModuleStorage
             return;
         ConcurrentDictionary<string, string> values = Values.GetOrAdd(moduleId, _ => new ConcurrentDictionary<string, string>());
         if (values.TryGetValue(key, out string? old) && old == value)
+        {
+            SetAt[$"{moduleId}\n{key}"] = DateTime.UtcNow; // set again: counts as new
             return;
+        }
         if (value.Length == 0)
             values.TryRemove(key, out _);
         else if (values.ContainsKey(key) || values.Count < MaxKeysPerModule)
+        {
             values[key] = value;
+            SetAt[$"{moduleId}\n{key}"] = DateTime.UtcNow;
+        }
         else
             return;
         Save();
