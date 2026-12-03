@@ -36,4 +36,12 @@ public record MinimalManga(string Key, string Name, string Description, MangaRel
     [Required]
     [Description("Ids of the Manga on MangaConnectors")]
     public IEnumerable<MangaConnectorId<Manga>> MangaConnectorIds { get; init; } = MangaConnectorIds;
+
+    /// <summary>
+    /// Download folder (FileLibrary) of the Manga, if one is chosen
+    /// </summary>
+    [Description("Download folder (FileLibrary) of the Manga, if one is chosen")]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public string? LibraryId { get; init; }
 }

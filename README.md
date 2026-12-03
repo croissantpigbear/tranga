@@ -73,6 +73,8 @@ Gotify/Ntfy/Pushover/webhooks), plus:
   names), so you can **merge** them or mark them as not duplicates (Settings → Maintenance). Merging moves the other
   series' websites and downloaded chapters into the one you keep; files are never deleted.
 - **Add by MangaUpdates, AniList or MyAnimeList link:** paste the link in Add manga, and Tranga searches all your websites for that series' title.
+- **Several libraries:** keep series in separate download folders (e.g. Shounen, Josei), pick one on the home page, and
+  move series between them in bulk; each series' whole folder moves, cover included.
 - **Release calendar:** new chapters by day, and when each series' next chapter is likely.
 - Delete single chapter files, see file sizes and disk use, rename series folders with a naming scheme.
 

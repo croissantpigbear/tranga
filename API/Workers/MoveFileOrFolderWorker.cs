@@ -22,26 +22,36 @@ public class MoveFileOrFolderWorker(string toLocation, string fromLocation, IEnu
     {
         try
         {
-            FileInfo fi = new (FromLocation);
-            if (!fi.Exists)
+            if (Directory.Exists(FromLocation))
             {
-                Log.ErrorFormat("File does not exist at {0}", FromLocation);
+                if (Directory.Exists(ToLocation) || File.Exists(ToLocation)) //Do not override existing
+                {
+                    Log.ErrorFormat("Folder already exists at {0}", ToLocation);
+                    return [];
+                }
+                MoveDirectory(FromLocation, ToLocation);
+            }
+            else if (File.Exists(FromLocation))
+            {
+                if (File.Exists(ToLocation)) //Do not override existing
+                {
+                    Log.ErrorFormat("File already exists at {0}", ToLocation);
+                    return [];
+                }
+                if (Path.GetDirectoryName(ToLocation) is { Length: > 0 } parent)
+                    Directory.CreateDirectory(parent);
+                File.Move(FromLocation, ToLocation); // copies and deletes when it's another disk
+            }
+            else
+            {
+                Log.ErrorFormat("Nothing to move at {0}", FromLocation);
                 return [];
             }
-
-            if (File.Exists(ToLocation))//Do not override existing
-            {
-                Log.ErrorFormat("File already exists at {0}", ToLocation);
-                return [];
-            } 
-            if(fi.Attributes.HasFlag(FileAttributes.Directory))
-                MoveDirectory(fi, ToLocation);
-            else
-                MoveFile(fi, ToLocation);
         }
         catch (Exception e)
         {
             Log.Error(e);
+            return [];
         }
 
         ActionsContext.Actions.Add(new DataMovedActionRecord(FromLocation, ToLocation));
@@ -51,14 +61,29 @@ public class MoveFileOrFolderWorker(string toLocation, string fromLocation, IEnu
         return [];
     }
 
-    private static void MoveDirectory(FileInfo from, string toLocation)
+    /// <summary>Moves a folder; between disks (where a plain move fails) it's copied and the original deleted</summary>
+    private static void MoveDirectory(string from, string to)
     {
-        Directory.Move(from.FullName, toLocation);        
+        if (Path.GetDirectoryName(to) is { Length: > 0 } parent)
+            Directory.CreateDirectory(parent);
+        try
+        {
+            Directory.Move(from, to);
+        }
+        catch (IOException)
+        {
+            CopyDirectory(from, to);
+            Directory.Delete(from, true);
+        }
     }
 
-    private static void MoveFile(FileInfo from, string toLocation)
+    private static void CopyDirectory(string from, string to)
     {
-        File.Move(from.FullName, toLocation);
+        Directory.CreateDirectory(to);
+        foreach (string file in Directory.EnumerateFiles(from))
+            File.Copy(file, Path.Join(to, Path.GetFileName(file)));
+        foreach (string dir in Directory.EnumerateDirectories(from))
+            CopyDirectory(dir, Path.Join(to, Path.GetFileName(dir)));
     }
 
     public override string ToString() => $"{base.ToString()} {FromLocation} {ToLocation}";

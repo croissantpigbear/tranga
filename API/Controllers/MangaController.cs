@@ -46,7 +46,7 @@ public class MangaController(MangaContext context, ActionsContext actionsContext
         return TypedResults.Ok(result.Select(m =>
         {
             IEnumerable<DTOs.MangaConnectorId<Manga>> ids = m.MangaConnectorIds.Select(id => new DTOs.MangaConnectorId<Manga>(id.Key, id.MangaConnectorName, id.ObjId, id.WebsiteUrl, id.UseForDownload));
-            return new MinimalManga(m.Key, m.Name, m.Description, m.ReleaseStatus, ids);
+            return new MinimalManga(m.Key, m.Name, m.Description, m.ReleaseStatus, ids) { LibraryId = m.LibraryId };
         }).ToList());
     }
     
@@ -85,7 +85,7 @@ public class MangaController(MangaContext context, ActionsContext actionsContext
         return TypedResults.Ok(result.Select(m =>
         {
             IEnumerable<DTOs.MangaConnectorId<Manga>> ids = m.MangaConnectorIds.Select(id => new DTOs.MangaConnectorId<Manga>(id.Key, id.MangaConnectorName, id.ObjId, id.WebsiteUrl, id.UseForDownload));
-            return new MinimalManga(m.Key, m.Name, m.Description, m.ReleaseStatus, ids);
+            return new MinimalManga(m.Key, m.Name, m.Description, m.ReleaseStatus, ids) { LibraryId = m.LibraryId };
         }).ToList());
     }
 
@@ -230,10 +230,23 @@ public class MangaController(MangaContext context, ActionsContext actionsContext
         if(manga.LibraryId == library.Key)
             return TypedResults.Ok();
 
-        Dictionary<Chapter, string?> oldPaths = manga.Chapters.Where(ch => ch.Downloaded).ToDictionary(ch => ch, ch => ch.FullArchiveFilePath);
-        manga.Library = library;
-        Dictionary<Chapter, string?> newPaths = oldPaths.ToDictionary(kv => kv.Key, kv => kv.Key.FullArchiveFilePath);
-        IEnumerable<MoveFileOrFolderWorker> workers = oldPaths.Select(kv => new MoveFileOrFolderWorker(newPaths[kv.Key]!, kv.Value!));
+        // Move the whole series folder (chapters, cover and anything else in it) when the new library doesn't have one
+        // yet; otherwise move the downloaded chapters into the folder that's there
+        string? oldFolder = manga.Library is { } oldLibrary ? Path.Join(oldLibrary.BasePath, manga.DirectoryName) : null;
+        string newFolder = Path.Join(library.BasePath, manga.DirectoryName);
+        List<MoveFileOrFolderWorker> workers;
+        if (oldFolder is not null && Directory.Exists(oldFolder) && !Directory.Exists(newFolder))
+        {
+            manga.Library = library;
+            workers = [new MoveFileOrFolderWorker(newFolder, oldFolder)];
+        }
+        else
+        {
+            Dictionary<Chapter, string?> oldPaths = manga.Chapters.Where(ch => ch.Downloaded).ToDictionary(ch => ch, ch => ch.FullArchiveFilePath);
+            manga.Library = library;
+            workers = oldPaths.Where(kv => kv.Value is not null)
+                .Select(kv => new MoveFileOrFolderWorker(kv.Key.FullArchiveFilePath!, kv.Value!)).ToList();
+        }
         Tranga.AddWorkers(workers);
         
         if(await context.Sync(HttpContext.RequestAborted, GetType(), "Move Manga") is { success: false } mangaContextResult)
@@ -429,7 +442,7 @@ public class MangaController(MangaContext context, ActionsContext actionsContext
         return TypedResults.Ok(result.Select(m =>
         {
             IEnumerable<DTOs.MangaConnectorId<Manga>> ids = m.MangaConnectorIds.Select(id => new DTOs.MangaConnectorId<Manga>(id.Key, id.MangaConnectorName, id.ObjId, id.WebsiteUrl, id.UseForDownload));
-            return new MinimalManga(m.Key, m.Name, m.Description, m.ReleaseStatus, ids);
+            return new MinimalManga(m.Key, m.Name, m.Description, m.ReleaseStatus, ids) { LibraryId = m.LibraryId };
         }).ToList());
     }
 
