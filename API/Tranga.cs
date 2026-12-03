@@ -62,12 +62,13 @@ public static class Tranga
     internal static void StartupTasks()
     {
         API.Scheduling.TaskSchedules.Apply();
-        AddWorker(SendNotificationsWorker);
-        AddWorker(CleanupMangaconnectorIdsWithoutConnector);
-        AddWorker(CleanupMangaCoversWorker);
+        // Start-up jobs run now, whenever they last ran
+        AddWorker(SendNotificationsWorker, runNow: true);
+        AddWorker(CleanupMangaconnectorIdsWithoutConnector, runNow: true);
+        AddWorker(CleanupMangaCoversWorker, runNow: true);
         
         if(Constants.UpdateChaptersDownloadedBeforeStarting)
-            AddWorker(UpdateChaptersDownloadedWorker);
+            AddWorker(UpdateChaptersDownloadedWorker, runNow: true);
         
         Log.Info("Waiting for startup to complete...");
         while (RunningWorkers.Any(w => w.Key.State < WorkerExecutionState.Completed))
@@ -109,32 +110,50 @@ public static class Tranga
     
     internal static readonly ConcurrentDictionary<IPeriodic, Task> PeriodicWorkers = new ();
 
-    public static void AddWorker(BaseWorker worker)
+    /// <param name="worker"></param>
+    /// <param name="runNow">A scheduled job runs straight away even if it isn't due (start-up jobs)</param>
+    public static void AddWorker(BaseWorker worker, bool runNow = false)
     {
         Log.DebugFormat("Adding Worker {0}", worker);
-        KnownWorkers.Add(worker);
-        if(worker is not IPeriodic)
+        if (worker is not IPeriodic periodic)
+        {
+            KnownWorkers.Add(worker);
             StartWorker(worker, RemoveFromKnownWorkers(worker));
-        else
+            return;
+        }
+        if (PeriodicWorkers.ContainsKey(periodic))
+        {
+            // Already scheduled (e.g. a start-up job that is also a regular job): run it if asked, don't schedule it twice
+            if (runNow)
+                API.Scheduling.TaskSchedules.RunNow(periodic);
+            return;
+        }
+        KnownWorkers.Add(worker);
+        // When it last ran before this start: a restart doesn't run every job again, only the ones that are due
+        if (API.Scheduling.LastRuns.Get(worker) is { } lastRun && lastRun > periodic.LastExecution && lastRun <= DateTime.UtcNow)
+            periodic.LastExecution = lastRun;
+        bool due = runNow || periodic.NextExecution <= DateTime.UtcNow;
+        if (due)
             StartWorker(worker);
-        if(worker is IPeriodic periodic)
-            AddPeriodicWorker(worker, periodic);
+        else
+            Log.InfoFormat("{0} isn't due until {1:u} (last ran {2:u})", worker.GetType().Name, periodic.NextExecution, periodic.LastExecution);
+        AddPeriodicWorker(worker, periodic, due ? DateTime.UtcNow : periodic.LastExecution);
     }
 
-    private static void AddPeriodicWorker(BaseWorker worker, IPeriodic periodic)
+    private static void AddPeriodicWorker(BaseWorker worker, IPeriodic periodic, DateTime from)
     {
         Log.DebugFormat("Adding Periodic {0}", worker);
-        Task periodicTask = RefreshedPeriodicTask(worker, periodic);
+        Task periodicTask = RefreshedPeriodicTask(worker, periodic, from);
         PeriodicWorkers.TryAdd((worker as IPeriodic)!, periodicTask);
         periodicTask.Start();
     }
 
-    private static Task RefreshedPeriodicTask(BaseWorker worker, IPeriodic periodic) => new (() =>
+    /// <param name="from">The interval counts from here (the last run, or now if it was just started)</param>
+    private static Task RefreshedPeriodicTask(BaseWorker worker, IPeriodic periodic, DateTime from) => new (() =>
     {
-        Log.DebugFormat("Waiting {0} for next run of {1}", periodic.Interval, worker);
+        Log.DebugFormat("Waiting until {0:u} for next run of {1}", from + periodic.Interval, worker);
         // Waits in short steps so a changed interval (Settings → Schedules) or "Run now" applies straight away
-        DateTime waitingSince = DateTime.UtcNow;
-        while (DateTime.UtcNow < waitingSince + periodic.Interval && !API.Scheduling.TaskSchedules.TakeRunNow(periodic))
+        while (DateTime.UtcNow < from + periodic.Interval && !API.Scheduling.TaskSchedules.TakeRunNow(periodic))
             Thread.Sleep(TimeSpan.FromSeconds(Math.Min(5, Math.Max(1, periodic.Interval.TotalSeconds))));
         StartWorker(worker, RefreshTask(worker, periodic));
     });
@@ -147,7 +166,7 @@ public static class Tranga
             return;
         } 
         Log.DebugFormat("Refreshing {0}", worker);
-        Task periodicTask = RefreshedPeriodicTask(worker, periodic);
+        Task periodicTask = RefreshedPeriodicTask(worker, periodic, DateTime.UtcNow);
         PeriodicWorkers.AddOrUpdate((worker as IPeriodic)!, periodicTask, (_, _) => periodicTask);
         periodicTask.Start();
     };

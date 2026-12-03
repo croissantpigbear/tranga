@@ -149,6 +149,13 @@ public static class TaskSchedules
         return true;
     }
 
+    /// <summary>Asks a scheduled job to run now</summary>
+    internal static void RunNow(IPeriodic worker)
+    {
+        lock (RunNowRequests)
+            RunNowRequests.Add(worker);
+    }
+
     /// <summary>True (once) if the job was asked to run now</summary>
     internal static bool TakeRunNow(IPeriodic worker)
     {
