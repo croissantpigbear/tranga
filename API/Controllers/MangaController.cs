@@ -198,9 +198,12 @@ public class MangaController(MangaContext context, ActionsContext actionsContext
         
         DateTime lastModified = data.fileInfo.LastWriteTime;
         EntityTagHeaderValue entityTagHeaderValue = EntityTagHeaderValue.Parse($"\"{lastModified.Ticks}\"");
-        if(HttpContext.Request.Headers.ETag.Equals(entityTagHeaderValue.Tag.Value))
+        // Browsers keep covers for an hour without asking, then ask "changed?" (If-None-Match) and get a 304 if not.
+        // (This checked the ETag header, which browsers don't send, so every cover was downloaded again every time.)
+        HttpContext.Response.Headers.CacheControl = "public, max-age=3600";
+        HttpContext.Response.Headers.ETag = entityTagHeaderValue.Tag.Value;
+        if (HttpContext.Request.Headers.IfNoneMatch.Any(v => v is not null && v.Split(',').Any(t => t.Trim() == entityTagHeaderValue.Tag.Value || t.Trim() == "*")))
             return TypedResults.StatusCode(Status304NotModified);
-        HttpContext.Response.Headers.CacheControl = "public";
         return TypedResults.Bytes(data.stream.ToArray(), "image/jpeg", lastModified: new DateTimeOffset(lastModified), entityTag: entityTagHeaderValue);
     }
     public enum CoverSize { Original, Large, Medium, Small }
