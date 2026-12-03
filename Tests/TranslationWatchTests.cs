@@ -31,7 +31,7 @@ public class TranslationWatchTests
     }
 
     [Theory]
-    [InlineData("830-831", 831)]
+    [InlineData("830-831", 831.0)]
     [InlineData("12.5", 12.5)]
     [InlineData("Omake", null)]
     public void HighestNumber(string text, double? expected) => Assert.Equal(expected, TranslationCheck.HighestNumber(text));
