@@ -117,7 +117,7 @@ public static class Tranga
         Log.DebugFormat("Adding Worker {0}", worker);
         if (worker is not IPeriodic periodic)
         {
-            KnownWorkers.Add(worker);
+            KnownWorkers.TryAdd(worker, 0);
             StartWorker(worker, RemoveFromKnownWorkers(worker));
             return;
         }
@@ -128,7 +128,7 @@ public static class Tranga
                 API.Scheduling.TaskSchedules.RunNow(periodic);
             return;
         }
-        KnownWorkers.Add(worker);
+        KnownWorkers.TryAdd(worker, 0);
         // When it last ran before this start: a restart doesn't run every job again, only the ones that are due
         if (API.Scheduling.LastRuns.Get(worker) is { } lastRun && lastRun > periodic.LastExecution && lastRun <= DateTime.UtcNow)
             periodic.LastExecution = lastRun;
@@ -171,11 +171,7 @@ public static class Tranga
         periodicTask.Start();
     };
 
-    private static Action RemoveFromKnownWorkers(BaseWorker worker) => () =>
-    {
-        if (KnownWorkers.Contains(worker))
-            KnownWorkers.Remove(worker);
-    };
+    private static Action RemoveFromKnownWorkers(BaseWorker worker) => () => KnownWorkers.TryRemove(worker, out _);
     
     public static void AddWorkers(IEnumerable<BaseWorker> workers)
     {
@@ -183,8 +179,10 @@ public static class Tranga
             AddWorker(baseWorker);
     }
 
-    private static readonly HashSet<BaseWorker> KnownWorkers = new();
-    public static BaseWorker[] GetKnownWorkers() =>  KnownWorkers.ToArray();
+    // Jobs add and remove themselves from many threads at once (a plain HashSet got corrupted under a busy download
+    // queue, and reading it then failed or never finished): a concurrent dictionary used as a set
+    private static readonly ConcurrentDictionary<BaseWorker, byte> KnownWorkers = new();
+    public static BaseWorker[] GetKnownWorkers() => KnownWorkers.Keys.ToArray();
     private static readonly ConcurrentDictionary<BaseWorker, Task<BaseWorker[]>> RunningWorkers = new();
     public static BaseWorker[] GetRunningWorkers() => RunningWorkers.Keys.ToArray();
     
