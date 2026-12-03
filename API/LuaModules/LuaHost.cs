@@ -72,6 +72,8 @@ public sealed class LuaHost
     // The bytes as they are when the body is UTF-8 or binary (Lua strings are bytes; see LuaText), else the decoded text
     public string Body() => _last.Raw is { } raw ? LuaText.FromBytes(raw) : LuaText.ToLua(_last.Body);
     public string LastUrl() => LuaText.ToLua(_last.FinalUrl);
+    /// <summary>The last response's body as bytes (an image a module downloaded itself) and its status</summary>
+    internal (int Status, byte[] Bytes) LastResponse => (_last.Status, _last.Raw ?? System.Text.Encoding.UTF8.GetBytes(_last.Body));
     public string ResponseHeaders() => LuaText.ToLua(_last.Headers);
 
     public int Doc(string text)

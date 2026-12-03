@@ -378,6 +378,15 @@ public class LuaMangaConnector : MangaConnector
                 .ToArray();
             if (pages.Length == 0)
                 Log.Warn($"{Name}: no pages found for {chapterUrl}. Module messages: {string.Join(" | ", runner.Host.Messages)}");
+            if (result["custom"]?.Value<bool>() == true)
+            {
+                // The module downloads each image itself (OnDownloadImage): these are the images' own pages
+                if (CustomPages.Count > 20_000)
+                    CustomPages.Clear();
+                for (int i = 0; i < pages.Length; i++)
+                    CustomPages[pages[i]] = (chapterId.IdOnConnectorSite, i);
+                return pages;
+            }
             RememberImageHeaders(pages, chapterUrl);
             return pages;
         }
@@ -415,8 +424,36 @@ public class LuaMangaConnector : MangaConnector
             ImageHeaders[page] = headers;
     }
 
+    /// <summary>Pages of modules that download images themselves: page URL → (chapter, page index)</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Chapter, int Index)> CustomPages = new();
+
+    /// <summary>Runs the module's DownloadImage for one page; the image is what it downloaded last</summary>
+    private Stream? DownloadWithModule(string pageUrl, string chapter, int index, CancellationToken ct)
+    {
+        try
+        {
+            using LuaModuleRunner runner = LuaModuleRunner.Load(Source(), FileName, PagesBudget, ct);
+            object? ok = runner.CallRaw("__fmd_downloadimage", ModuleId, pageUrl, IdOf(chapter), index);
+            (int status, byte[] bytes) = runner.Host.LastResponse;
+            if (ok is not true || status is < 200 or >= 300 || bytes.Length == 0)
+            {
+                Log.Debug($"{Name}: DownloadImage didn't get {pageUrl} (status {status}). {string.Join(" | ", runner.Host.Messages)}");
+                return null;
+            }
+            return new MemoryStream(bytes);
+        }
+        catch (Exception e)
+        {
+            Log.Debug($"{Name}: DownloadImage for {pageUrl} failed: {e.Message}");
+            return null;
+        }
+    }
+
     public override async Task<Stream?> DownloadImage(string imageUrl, CancellationToken ct)
     {
+        if (CustomPages.TryRemove(imageUrl, out (string Chapter, int Index) custom))
+            return await Task.Run(() => DownloadWithModule(imageUrl, custom.Chapter, custom.Index, ct), ct);
+
         using HttpRequestMessage request = new(HttpMethod.Get, imageUrl);
         Dictionary<string, string> headers = ImageHeaders.TryRemove(imageUrl, out Dictionary<string, string>? h)
             ? h

@@ -472,7 +472,9 @@ function CreateTXQuery(source)
 			titles.Add(__h_attr(id, 'title'))
 		end
 	end
-	return x
+	-- FMD2 quirk: an unknown field of a query object gives its table of methods, so "CreateTXQuery(doc).x.XPathString(…)"
+	-- works there (E-Hentai relies on it). Unknown fields give the object itself here, which has the same methods.
+	return setmetatable(x, { __index = function(t, k) if type(k) == 'string' and k:sub(1, 2) ~= '__' then return t end end })
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -610,7 +612,9 @@ local builtins = {
 	},
 	['fmd.fileutil'] = {
 		ExtractFileNameOnly = function(p) return (str(p):match('([^/\\]+)$') or ''):gsub('%.[^.]*$', '') end,
-		ExtractFileExt = function(p) return str(p):match('(%.[^./\\]*)$') or '' end
+		ExtractFileExt = function(p) return str(p):match('(%.[^./\\]*)$') or '' end,
+		-- Tranga names the pages itself, so the module's file names aren't used
+		SerializeAndMaintainNames = function() end
 	},
 	['utils.json'] = json,
 	['fmd.duktape'] = unsupported('fmd.duktape'),
@@ -773,8 +777,26 @@ function __fmd_pages(id, url)
 		end
 		pages = listToTable(TASK.PageLinks)
 	end
+	-- Modules that download each image themselves (OnDownloadImage, e.g. E-Hentai): their page list holds placeholders
+	-- ("G"); each image is fetched by calling DownloadImage with the image's own page (the container link)
+	local custom = false
+	if handler('OnDownloadImage') and not imageUrl and #containers > 0 then
+		pages = containers
+		custom = true
+	end
 	for i, p in ipairs(pages) do pages[i] = MaybeFillHost(MODULE.RootURL, p) end
-	return json.encode({ ok = ok and true or false, pages = pages, containers = containers })
+	return json.encode({ ok = ok and true or false, pages = pages, containers = containers, custom = custom })
+end
+
+-- One image for a module with OnDownloadImage: true if the last download (HTTP.Document) is the image, like FMD2
+function __fmd_downloadimage(id, url, chapterUrl, workId)
+	prepare(id)
+	URL = str(url)
+	WORKID = tonumber(workId) or 0
+	newTask(MaybeFillHost(MODULE.RootURL, chapterUrl))
+	local f = handler('OnDownloadImage')
+	if not f then return false end
+	return f() == true
 end
 
 function __fmd_beforedownload(id, url, chapterUrl)

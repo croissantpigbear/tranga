@@ -8,7 +8,7 @@ namespace API.LuaModules;
 
 /// <summary>What an FMD2 module registered in Init()</summary>
 internal sealed record LuaModuleMeta(string Id, string Name, string RootUrl, string Category, string OnGetInfo, string OnGetPageNumber,
-    string OnGetNameAndLink, string OnBeforeDownloadImage, bool AccountSupport, int MaxTaskLimit = 0);
+    string OnGetNameAndLink, string OnBeforeDownloadImage, bool AccountSupport, int MaxTaskLimit = 0, string OnDownloadImage = "");
 
 /// <summary>Kind of uploaded Lua file</summary>
 public enum LuaFileKind { Module, Template, Helper }
@@ -188,7 +188,8 @@ public static class LuaModuleStore
             result.Add(new LuaModuleMeta(id, m["name"]?.ToString() ?? id, rootUrl, m["category"]?.ToString() ?? "",
                 m["onGetInfo"]?.ToString() ?? "", m["onGetPageNumber"]?.ToString() ?? "", m["onGetNameAndLink"]?.ToString() ?? "",
                 m["onBeforeDownloadImage"]?.ToString() ?? "", m["accountSupport"]?.Value<bool>() ?? false,
-                int.TryParse(m["maxTaskLimit"]?.ToString(), out int maxTasks) ? Math.Max(0, maxTasks) : 0));
+                int.TryParse(m["maxTaskLimit"]?.ToString(), out int maxTasks) ? Math.Max(0, maxTasks) : 0,
+                m["onDownloadImage"]?.ToString() ?? ""));
         }
         return result;
     }
@@ -207,7 +208,6 @@ public static class LuaModuleStore
         Check("fmd.subprocess", "Runs programs (fmd.subprocess), which Tranga doesn't allow.");
         Check("mangafoxwatermark", "Uses FMD2's watermark remover, which Tranga doesn't have.");
         Check("imagepuzzle", "Unscrambles images (fmd.imagepuzzle), which Tranga can't. Pages may come out scrambled.");
-        Check("OnDownloadImage", "Downloads images in a custom way (OnDownloadImage); Tranga downloads them normally, which may fail.");
         Check("AESDecrypt", "Decrypts data with AES, which Tranga's FMD2 support doesn't include.");
         foreach (Match m in Regex.Matches(source, @"require\s*\(?\s*['""]((?:templates|utils)\.[A-Za-z0-9_]+)['""]"))
         {

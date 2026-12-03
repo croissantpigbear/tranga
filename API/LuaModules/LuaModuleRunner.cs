@@ -78,6 +78,23 @@ internal sealed class LuaModuleRunner : IDisposable
         }
     }
 
+    /// <summary>Calls a prelude entry point and returns its first result as it is (true / false / a number…)</summary>
+    /// <exception cref="LuaModuleException">The module failed</exception>
+    public object? CallRaw(string function, params object[] args)
+    {
+        try
+        {
+            LuaFunction f = _lua.GetFunction(function) ?? throw new LuaModuleException($"{function} missing", Host);
+            object[] luaArgs = args.Select(a => a is string s ? LuaText.ToLua(s) : a).ToArray();
+            object[]? result = f.Call(luaArgs);
+            return result is { Length: > 0 } ? result[0] : null;
+        }
+        catch (LuaException e)
+        {
+            throw new LuaModuleException(Clean(e.Message), Host);
+        }
+    }
+
     internal static string StripBom(string s) => s.Length > 0 && s[0] == '\uFEFF' ? s[1..] : s;
 
     /// <summary>Lua error text without the internal chunk names</summary>
