@@ -1,4 +1,6 @@
+using API.Schema.MangaContext;
 using log4net;
+using Microsoft.EntityFrameworkCore;
 using Newtonsoft.Json;
 
 namespace API.Downloads;
@@ -22,6 +24,35 @@ public static class DownloadQueue
         public HashSet<string> Paused { get; set; } = [];
         /// <summary>All downloads paused</summary>
         public bool PausedAll { get; set; }
+        /// <summary>How the queue is kept sorted (Manual: first added first, and moved by hand)</summary>
+        public QueueSort Sort { get; set; } = QueueSort.Manual;
+    }
+
+    public enum QueueSort { Manual, Name, FewestLeft, MostLeft }
+
+    /// <summary>How the queue is kept sorted; changing it re-sorts at the next look at the queue</summary>
+    public static QueueSort Sort
+    {
+        get { lock (QueueLock) return Data.Sort; }
+        set { lock (QueueLock) { Data.Sort = value; Save(); } }
+    }
+
+    /// <summary>
+    /// The order for a sort (stable: series that compare equal keep their order). Series without a count or name sort last.
+    /// </summary>
+    internal static List<string> Sorted(IReadOnlyList<string> order, QueueSort sort, IReadOnlyDictionary<string, int>? chaptersLeft,
+        IReadOnlyDictionary<string, string>? names)
+    {
+        IEnumerable<(string Id, int Index)> items = order.Select((id, i) => (id, i));
+        IOrderedEnumerable<(string Id, int Index)>? sorted = sort switch
+        {
+            QueueSort.Name when names is not null => items.OrderBy(x => names.TryGetValue(x.Id, out string? n) ? n : "\uffff",
+                StringComparer.Create(System.Globalization.CultureInfo.InvariantCulture, System.Globalization.CompareOptions.IgnoreCase)),
+            QueueSort.FewestLeft when chaptersLeft is not null => items.OrderBy(x => chaptersLeft.GetValueOrDefault(x.Id, int.MaxValue)),
+            QueueSort.MostLeft when chaptersLeft is not null => items.OrderByDescending(x => chaptersLeft.GetValueOrDefault(x.Id, -1)),
+            _ => null
+        };
+        return sorted is null ? order.ToList() : sorted.ThenBy(x => x.Index).Select(x => x.Id).ToList();
     }
 
     private static State? _state;
@@ -95,7 +126,10 @@ public static class DownloadQueue
     /// removes finished ones) and returns each series' position (0 = next).
     /// </summary>
     /// <param name="waitingMangaIds">Manga.Key of every series with chapters waiting, including ones downloading now</param>
-    public static Dictionary<string, int> Sync(IEnumerable<string> waitingMangaIds)
+    /// <param name="chaptersLeft">Chapters waiting per series (for the "fewest/most left" sorts)</param>
+    /// <param name="names">Series names (for the A–Z sort)</param>
+    public static Dictionary<string, int> Sync(IEnumerable<string> waitingMangaIds, IReadOnlyDictionary<string, int>? chaptersLeft = null,
+        IReadOnlyDictionary<string, string>? names = null)
     {
         lock (QueueLock)
         {
@@ -106,13 +140,33 @@ public static class DownloadQueue
             HashSet<string> queued = order.ToHashSet();
             List<string> added = waiting.Where(id => !queued.Contains(id)).ToList();
             order.AddRange(added);
-            if (removed > 0 || added.Count > 0)
-            {
-                Save();
+            bool changed = removed > 0 || added.Count > 0;
+            if (changed)
                 Log.Debug($"Download queue: {before} → {order.Count} series ({added.Count} added, {removed} finished)");
+            if (Data.Sort != QueueSort.Manual && Sorted(order, Data.Sort, chaptersLeft, names) is { } sorted && !sorted.SequenceEqual(order))
+            {
+                order.Clear();
+                order.AddRange(sorted);
+                changed = true;
             }
+            if (changed)
+                Save();
             return order.Select((id, i) => (id, i)).ToDictionary(x => x.id, x => x.i);
         }
+    }
+
+    /// <summary>What the current sort needs: chapters waiting per series, and names (only for the A–Z sort)</summary>
+    public static async Task<(Dictionary<string, int> ChaptersLeft, Dictionary<string, string>? Names)> SortInfo(MangaContext context,
+        IEnumerable<MangaConnectorId<Chapter>> waiting, CancellationToken ct)
+    {
+        Dictionary<string, int> left = waiting.GroupBy(ch => ch.Obj.ParentMangaId)
+            .ToDictionary(g => g.Key, g => g.Select(ch => ch.ObjId).Distinct().Count());
+        if (Sort != QueueSort.Name)
+            return (left, null);
+        List<string> ids = left.Keys.ToList();
+        Dictionary<string, string> names = await context.Mangas.Where(m => ids.Contains(m.Key))
+            .ToDictionaryAsync(m => m.Key, m => m.Name, ct);
+        return (left, names);
     }
 
     /// <summary>Series in download order (Manga.Key)</summary>
@@ -132,6 +186,7 @@ public static class DownloadQueue
             if (!order.Remove(mangaId))
                 return false;
             order.Insert(Math.Clamp(position, 0, order.Count), mangaId);
+            Data.Sort = QueueSort.Manual; // moved by hand: keep this order
             Save();
             return true;
         }

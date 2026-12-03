@@ -28,15 +28,18 @@ public class DownloadQueueController(MangaContext context) : ControllerBase
     /// <param name="Downloading">Chapters downloading right now</param>
     /// <param name="NextChapter">Lowest chapter number still to download</param>
     /// <param name="Websites">Websites the chapters come from</param>
+    /// <param name="ChaptersByWebsite">Chapters waiting per website</param>
     /// <param name="Failed">Chapters Tranga gave up on (see DownloadFailures)</param>
     /// <param name="Retrying">Chapters that failed and wait for their next try</param>
     /// <param name="Paused">This series' downloads are paused</param>
     public record DownloadQueueEntryDto(string MangaId, string Name, int Position, int ChaptersLeft, int Downloading,
-        string? NextChapter, List<string> Websites, int Failed, int Retrying, bool Paused);
+        string? NextChapter, List<string> Websites, int Failed, int Retrying, bool Paused, Dictionary<string, int> ChaptersByWebsite);
 
     /// <summary>Whether downloads are paused</summary>
     /// <param name="PausedAll">No new downloads start (running ones finish)</param>
-    public record DownloadQueueStatusDto(bool PausedAll);
+    /// <param name="PausedAll">All downloads are paused</param>
+    /// <param name="Sort">How the queue is kept sorted: Manual, Name, FewestLeft or MostLeft</param>
+    public record DownloadQueueStatusDto(bool PausedAll, string Sort = "Manual");
 
     /// <summary>
     /// Whether all downloads are paused
@@ -44,7 +47,27 @@ public class DownloadQueueController(MangaContext context) : ControllerBase
     /// <response code="200"></response>
     [HttpGet("Status")]
     [ProducesResponseType<DownloadQueueStatusDto>(Status200OK, "application/json")]
-    public Ok<DownloadQueueStatusDto> GetStatus() => TypedResults.Ok(new DownloadQueueStatusDto(DownloadQueue.PausedAll));
+    public Ok<DownloadQueueStatusDto> GetStatus() => TypedResults.Ok(Status());
+
+    private static DownloadQueueStatusDto Status() => new(DownloadQueue.PausedAll, DownloadQueue.Sort.ToString());
+
+    /// <summary>
+    /// Keeps the queue sorted: Manual (first added first; moving a series by hand switches back to this), Name (A–Z),
+    /// FewestLeft or MostLeft (chapters still to download). Applies straight away and to series added later.
+    /// </summary>
+    /// <param name="Sort">Manual, Name, FewestLeft or MostLeft</param>
+    /// <response code="200">The queue in its new order</response>
+    /// <response code="400">Unknown sort</response>
+    [HttpPost("Sort/{Sort}")]
+    [ProducesResponseType<List<DownloadQueueEntryDto>>(Status200OK, "application/json")]
+    [ProducesResponseType<string>(Status400BadRequest, "text/plain")]
+    public async Task<Results<Ok<List<DownloadQueueEntryDto>>, BadRequest<string>>> SetSort(string Sort)
+    {
+        if (!Enum.TryParse(Sort, true, out DownloadQueue.QueueSort sort))
+            return TypedResults.BadRequest("Use Manual, Name, FewestLeft or MostLeft.");
+        DownloadQueue.Sort = sort;
+        return TypedResults.Ok(await Entries(HttpContext.RequestAborted));
+    }
 
     /// <summary>
     /// Pauses all downloads: no new chapters start; chapters downloading now finish
@@ -55,7 +78,7 @@ public class DownloadQueueController(MangaContext context) : ControllerBase
     public Ok<DownloadQueueStatusDto> PauseAll()
     {
         DownloadQueue.PausedAll = true;
-        return TypedResults.Ok(new DownloadQueueStatusDto(true));
+        return TypedResults.Ok(Status());
     }
 
     /// <summary>
@@ -67,7 +90,7 @@ public class DownloadQueueController(MangaContext context) : ControllerBase
     public Ok<DownloadQueueStatusDto> ResumeAll()
     {
         DownloadQueue.PausedAll = false;
-        return TypedResults.Ok(new DownloadQueueStatusDto(false));
+        return TypedResults.Ok(Status());
     }
 
     /// <summary>
@@ -131,7 +154,8 @@ public class DownloadQueueController(MangaContext context) : ControllerBase
     {
         List<MangaConnectorId<Chapter>> missing = await StartNewChapterDownloadsWorker.GetMissingChapters(context, ct);
         missing.RemoveAll(ch => !Tranga.TryGetMangaConnector(ch.MangaConnectorName, out _));
-        Dictionary<string, int> positions = DownloadQueue.Sync(missing.Select(ch => ch.Obj.ParentMangaId));
+        (Dictionary<string, int> left, Dictionary<string, string>? sortNames) = await DownloadQueue.SortInfo(context, missing, ct);
+        Dictionary<string, int> positions = DownloadQueue.Sync(missing.Select(ch => ch.Obj.ParentMangaId), left, sortNames);
 
         HashSet<string> downloading = Tranga.GetRunningWorkers()
             .OfType<DownloadChapterFromMangaconnectorWorker>()
@@ -164,7 +188,8 @@ public class DownloadQueueController(MangaContext context) : ControllerBase
                     g.Select(ch => ch.MangaConnectorName).Distinct().Order().ToList(),
                     g.Count(ch => DownloadFailures.Get(ch.Key) is { GaveUp: true, SwitchedTo: null }),
                     g.Count(ch => DownloadFailures.Get(ch.Key) is { GaveUp: false }),
-                    DownloadQueue.IsPaused(g.Key));
+                    DownloadQueue.IsPaused(g.Key),
+                    g.GroupBy(ch => ch.MangaConnectorName).ToDictionary(w => w.Key, w => w.Select(ch => ch.ObjId).Distinct().Count()));
             })
             .OrderBy(e => e.Position)
             .ToList();
