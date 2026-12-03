@@ -140,8 +140,9 @@ public class LuaMangaConnector : MangaConnector
             .Select(g => g.Length > 64 ? g[..64] : g)
             .DistinctBy(g => g.ToLowerInvariant())
             .Select(g => new MangaTag(g)).ToList();
-        List<AltTitle> altTitles = info.AltTitles
-            .Split([',', ';', '|', '\n', '/'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        // "/" only separates titles with spaces around it: "1/8 Kanojo" and "Fate/stay night" are one title each
+        List<AltTitle> altTitles = System.Text.RegularExpressions.Regex.Split(info.AltTitles, @"[,;|\n]|\s+/\s+")
+            .Select(t => t.Trim())
             .Where(t => t.Length > 0 && !t.Equals(name, StringComparison.OrdinalIgnoreCase))
             .Select(t => t.Length > 256 ? t[..256] : t)
             .Distinct().Take(20)
