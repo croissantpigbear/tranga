@@ -35,4 +35,15 @@ public class FileNameTests
         Assert.True(Encoding.UTF8.GetByteCount(fitted) <= 240);
         Assert.Equal(118, fitted.Length - 4); // 2 bytes each: (240 - 4) / 2
     }
+
+    private static API.Schema.MangaContext.Manga Series(string name, uint? year) =>
+        new(name, "", "", API.Schema.MangaContext.MangaReleaseStatus.Continuing, [], [], [], [], year: year);
+
+    [Fact]
+    public void FolderName_KeepsTheYear_AndDropsEmptyBrackets()
+    {
+        Assert.Equal("Blue Lock (2018)", API.Naming.NamingFormatter.SeriesFolderName("%M (%Y)", Series("Blue Lock", 2018)));
+        Assert.Equal("Kore ga Watashi no Goshujin-sama", API.Naming.NamingFormatter.SeriesFolderName("%M (%Y)", Series("Kore ga Watashi no Goshujin-sama", null)));
+        Assert.Equal("Blue Lock", API.Naming.NamingFormatter.SeriesFolderName("%M (%Y)", Series("Blue Lock", 2018), withoutYear: true));
+    }
 }

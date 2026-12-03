@@ -76,13 +76,14 @@ public static class NamingFormatter
     /// Series folder name for <paramref name="scheme"/>. Placeholders: %M name, %E English title (falls back to the name),
     /// %Y year, %A first author. Falls back to the plain name if the result would be empty.
     /// </summary>
-    public static string SeriesFolderName(string scheme, Manga manga)
+    /// <param name="withoutYear">As if the series had no year (what its folder was called before a year was found)</param>
+    public static string SeriesFolderName(string scheme, Manga manga, bool withoutYear = false)
     {
         string? Value(char p) => p switch
         {
             'M' => manga.Name,
             'E' => EnglishTitle(manga) ?? manga.Name,
-            'Y' => manga.Year?.ToString(),
+            'Y' => withoutYear ? null : manga.Year?.ToString(),
             'A' => manga.Authors?.FirstOrDefault()?.AuthorName,
             _ => null
         };

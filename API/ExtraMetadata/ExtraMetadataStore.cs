@@ -141,12 +141,25 @@ public static class ExtraMetadataStore
                 filled.Add("authors");
         }
 
+        // The year (for the folder name and the reader metadata); the folder is renamed to match if it has its automatic name
+        API.Workers.BaseWorker? rename = null;
+        if (manga.Year is null && API.Naming.SeriesFolderUpdater.YearFrom(data) is { } year)
+        {
+            context.Entry(manga).Property(m => m.Year).CurrentValue = year;
+            filled.Add("year");
+            rename = API.Naming.SeriesFolderUpdater.AfterYearFound(manga);
+        }
+
         if (filled.Count == 0)
             return;
         if (await context.Sync(ct, typeof(ExtraMetadataStore), "Fill in missing details") is { success: false } result)
             Log.Warn($"Couldn't save the details filled in for {manga.Name}: {result.exceptionMessage}");
         else
+        {
             Log.Info($"Filled in {string.Join(", ", filled)} for {manga.Name} from {(al is not null ? "AniList" : "MangaUpdates")}");
+            if (rename is not null)
+                Tranga.AddWorker(rename);
+        }
     }
 
     /// <summary>

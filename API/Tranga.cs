@@ -80,6 +80,7 @@ public static class Tranga
         // After startup (it may read websites): move manga off removed built-in websites
         RelinkRetiredWebsitesWorker.Queue();
         CleanupOtherPartTitlesWorker.QueueIfNeeded();
+        FillYearsWorker.QueueIfNeeded();
     }
 
     internal static void AddDefaultWorkers()
