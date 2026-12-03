@@ -200,9 +200,8 @@ public class Chapter : Identifiable, IComparable<Chapter>
             stringBuilder.Append(value);
         }
 
-        stringBuilder.Append(".cbz");
-
-        return stringBuilder.ToString().CleanNameForWindows();
+        // Empty brackets from missing values removed; shortened to fit Linux's 255-byte limit per name
+        return stringBuilder.ToString().CleanNameForWindows().RemoveEmptyBrackets().FitFileName(".cbz");
     }
 
     private string? GetFullFilepath()

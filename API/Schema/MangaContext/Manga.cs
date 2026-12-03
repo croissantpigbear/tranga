@@ -61,7 +61,7 @@ public class Manga : Identifiable
         this.Links = links;
         this.AltTitles = altTitles;
         this.IgnoreChaptersBefore = ignoreChaptersBefore;
-        this.DirectoryName = name.CleanNameForWindows();
+        this.DirectoryName = name.CleanNameForWindows().FitFileName();
         this.Year = year;
         this.OriginalLanguage = originalLanguage;
         this.Chapters = [];

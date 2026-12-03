@@ -60,7 +60,7 @@ public static class NamingFormatter
             'V' => chapter.VolumeNumber is null,
             _ => Value(p) is null
         };
-        return (Format(scheme, IsNull, Value) + ".cbz").CleanNameForWindows();
+        return Format(scheme, IsNull, Value).CleanNameForWindows().RemoveEmptyBrackets().FitFileName(".cbz");
     }
 
     /// <summary>English title from the alternative titles, if any (differs from the main name)</summary>
@@ -91,8 +91,9 @@ public static class NamingFormatter
             'E' => false,
             _ => Value(p) is null
         };
-        string name = Format(scheme, IsNull, Value).CleanNameForWindows().Trim().TrimEnd('.');
-        return name.Length > 0 ? name : manga.Name.CleanNameForWindows();
+        // "%M (%Y)" for a series without a year would leave "Name ()": empty brackets are removed
+        string name = Format(scheme, IsNull, Value).CleanNameForWindows().RemoveEmptyBrackets().TrimEnd('.').FitFileName();
+        return name.Length > 0 ? name : manga.Name.CleanNameForWindows().FitFileName();
     }
 }
 
