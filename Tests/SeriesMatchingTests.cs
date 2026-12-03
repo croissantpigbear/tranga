@@ -99,4 +99,19 @@ public class SeriesMatchingTests
     {
         Assert.Equal(skipped, API.ExtraMetadata.ExtraMetadataStore.IsOtherPartTitle(synonym, "Gacha Gacha", seriesName));
     }
+
+    [Fact]
+    public void Cleanup_RemovesOnlyAniListSynonymsNamingOtherParts()
+    {
+        HashSet<string> synonyms = new(["GachaGacha", "GachaX2", "Gacha Gacha: The Next Revolution", "Gacha Gacha: Capsule", "Gacha Gacha: Secret"],
+            StringComparer.OrdinalIgnoreCase);
+        (string, string)[] altTitles =
+        [
+            ("a", "Gacha Gacha"), ("b", "GachaX2"), ("c", "Gacha Gacha: Capsule"), ("d", "Gacha Gacha: Secret"),
+            ("e", "Gacha Gacha: The Next Revolution"), ("f", "Gacha Gacha - Secret Edition (not from AniList)")
+        ];
+        List<string> removed = API.Workers.CleanupOtherPartTitlesWorker
+            .OtherPartTitles("Gacha Gacha ~Capsule~", "Gacha Gacha", synonyms, altTitles).ToList();
+        Assert.Equal(["d", "e"], removed);
+    }
 }

@@ -1,3 +1,4 @@
+using API.Downloads;
 using API.Naming;
 using API.Schema.LibraryContext;
 using API.Schema.LibraryContext.LibraryConnectors;
@@ -52,7 +53,8 @@ public class ReadLinksController(LibraryContext libraryContext, MangaContext man
         List<ReadLinkDto> links = [];
         foreach (LibraryConnector connector in await libraryContext.LibraryConnectors.AsNoTracking().ToListAsync(ct))
         {
-            string baseUrl = connector.BaseUrl.TrimEnd('/', ' ');
+            // The address for links if one was set (the one Tranga uses may only work inside Docker)
+            string baseUrl = (ReadLinkAddresses.Get(connector.Key) ?? connector.BaseUrl).TrimEnd('/', ' ');
             if (connector is Kavita kavita)
             {
                 Kavita.KavitaSeries? series = null;
@@ -77,5 +79,47 @@ public class ReadLinksController(LibraryContext libraryContext, MangaContext man
             }
         }
         return TypedResults.Ok(links);
+    }
+
+    /// <summary>A reading server's address for links</summary>
+    /// <param name="LibraryConnectorId">LibraryConnector.Key</param>
+    /// <param name="LinkUrl">Address used in links (null: the one Tranga uses)</param>
+    public record ReadLinkAddressDto(string LibraryConnectorId, string? LinkUrl);
+
+    /// <summary>Address for links, for an address set by the user</summary>
+    /// <param name="LinkUrl">e.g. https://kavita.example.com, or empty to use the address Tranga uses</param>
+    public record ReadLinkAddressRequest(string? LinkUrl);
+
+    /// <summary>
+    /// The addresses used in links to reading servers, where they differ from the address Tranga uses
+    /// </summary>
+    /// <response code="200"></response>
+    [HttpGet("Addresses")]
+    [ProducesResponseType<List<ReadLinkAddressDto>>(Status200OK, "application/json")]
+    public Ok<List<ReadLinkAddressDto>> GetAddresses() =>
+        TypedResults.Ok(ReadLinkAddresses.All().Select(kv => new ReadLinkAddressDto(kv.Key, kv.Value)).ToList());
+
+    /// <summary>
+    /// Sets the address used in links to a reading server (for when the address Tranga uses, e.g. "http://kavita:5000"
+    /// inside Docker, doesn't open in a browser). Empty: use the address Tranga uses.
+    /// </summary>
+    /// <param name="LibraryConnectorId">LibraryConnector.Key</param>
+    /// <param name="request"></param>
+    /// <response code="200">Saved; the address now used</response>
+    /// <response code="400">Not an http(s) address</response>
+    /// <response code="404">No such reading server</response>
+    [HttpPut("Addresses/{LibraryConnectorId}")]
+    [ProducesResponseType<ReadLinkAddressDto>(Status200OK, "application/json")]
+    [ProducesResponseType<string>(Status400BadRequest, "text/plain")]
+    [ProducesResponseType<string>(Status404NotFound, "text/plain")]
+    public async Task<Results<Ok<ReadLinkAddressDto>, BadRequest<string>, NotFound<string>>> PutAddress(string LibraryConnectorId,
+        [FromBody] ReadLinkAddressRequest request)
+    {
+        if (!await libraryContext.LibraryConnectors.AnyAsync(c => c.Key == LibraryConnectorId, HttpContext.RequestAborted))
+            return TypedResults.NotFound(nameof(LibraryConnectorId));
+        if (!string.IsNullOrWhiteSpace(request.LinkUrl) && ReadLinkAddresses.Normalize(request.LinkUrl) is null)
+            return TypedResults.BadRequest("Enter a full address starting with http:// or https://");
+        ReadLinkAddresses.Set(LibraryConnectorId, request.LinkUrl);
+        return TypedResults.Ok(new ReadLinkAddressDto(LibraryConnectorId, ReadLinkAddresses.Get(LibraryConnectorId)));
     }
 }

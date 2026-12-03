@@ -24,7 +24,7 @@ public class SettingsBackupController(IHostApplicationLifetime lifetime) : Contr
     private static readonly string[] Files =
     [
         "settings.json", "naming.json", "schedules.json", "download-queue.json", "download-failures.json",
-        "kavita-covers.json", "series-preferences.json", "library-import.json", "releases.json", "reader-metadata.json", "license-watch.json", "translation-watch.json", "auth.json",
+        "kavita-covers.json", "series-preferences.json", "library-import.json", "releases.json", "reader-metadata.json", "license-watch.json", "translation-watch.json", "read-links.json", "auth.json",
         "lua/state.json", "lua/storage.json", "lua/updates.json"
     ];
 

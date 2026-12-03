@@ -1,17 +1,26 @@
-﻿# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1
 ARG DOTNET=10.0
 FROM mcr.microsoft.com/dotnet/aspnet:$DOTNET AS base
 
 # Temporarily switch to root for Chromium install
 USER root
 
-# Add ppa:xtradeb/apps for non-snap Chromium install
-RUN apt-get update \
-    && apt-get install -y software-properties-common \
-    && add-apt-repository ppa:xtradeb/apps
+# Package servers (especially Launchpad, which hosts Chromium) sometimes answer "503 Service Unavailable" for a moment:
+# apt retries each download, and each step is tried up to 3 times before the build fails.
+RUN echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries
 
-RUN apt-get update \
-  && apt-get install -y libx11-6 libx11-xcb1 libatk1.0-0t64 libgtk-3-0t64 libcups2t64 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2t64 libxshmfence1 libnss3 ungoogled-chromium \
+# Add ppa:xtradeb/apps for non-snap Chromium install
+RUN for i in 1 2 3; do \
+      apt-get update && apt-get install -y software-properties-common && add-apt-repository -y ppa:xtradeb/apps && break; \
+      [ "$i" = 3 ] && exit 1; echo "Retrying in 30s ($i/3)"; sleep 30; \
+    done
+
+RUN for i in 1 2 3; do \
+      apt-get update \
+      && apt-get install -y libx11-6 libx11-xcb1 libatk1.0-0t64 libgtk-3-0t64 libcups2t64 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2t64 libxshmfence1 libnss3 ungoogled-chromium \
+      && break; \
+      [ "$i" = 3 ] && exit 1; echo "Retrying in 30s ($i/3)"; sleep 30; \
+    done \
   && apt-get autopurge -y \
   && apt-get autoclean -y \
   && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*

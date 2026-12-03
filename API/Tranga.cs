@@ -78,6 +78,7 @@ public static class Tranga
             UpdateChaptersDownloadedWorker.LastExecution = DateTime.UtcNow;
         // After startup (it may read websites): move manga off removed built-in websites
         RelinkRetiredWebsitesWorker.Queue();
+        CleanupOtherPartTitlesWorker.QueueIfNeeded();
     }
 
     internal static void AddDefaultWorkers()
