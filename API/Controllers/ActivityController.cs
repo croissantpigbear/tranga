@@ -195,6 +195,7 @@ public partial class ActivityController(MangaContext context) : ControllerBase
         ["RewriteComicInfoWorker"] = "Updating reader metadata in files",
         ["RewriteRecentComicInfoWorker"] = "Finding recently downloaded chapters to update",
         ["CheckOfficialReleasesWorker"] = "Checking MangaDex for official English releases",
+        ["CheckTranslationsWorker"] = "Checking for dropped translations",
         ["MoveFileOrFolderWorker"] = "Moving files",
         ["RefreshLibrariesWorker"] = "Asking Komga/Kavita to rescan",
         ["CheckForNewChaptersWorker"] = "Check all manga for new chapters",

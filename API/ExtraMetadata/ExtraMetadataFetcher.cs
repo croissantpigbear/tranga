@@ -134,7 +134,7 @@ public static class ExtraMetadataFetcher
         }
     }
 
-    private static Task<JToken?> MangaUpdates(HttpMethod method, string path, object? body, CancellationToken ct) =>
+    internal static Task<JToken?> MangaUpdates(HttpMethod method, string path, object? body, CancellationToken ct) =>
         Send(MangaUpdatesGate, () => _lastMangaUpdatesRequest, t => _lastMangaUpdatesRequest = t, TimeSpan.FromSeconds(1),
             method, $"https://api.mangaupdates.com/v1/{path}", body, ct);
 
