@@ -50,6 +50,38 @@ public class MangaController(MangaContext context, ActionsContext actionsContext
         }).ToList());
     }
     
+    /// <summary>Facts about a series for the home page's filters</summary>
+    /// <param name="Year">Year it started</param>
+    /// <param name="OriginalLanguage">Original language (ja, ko, zh, …)</param>
+    /// <param name="Chapters">Chapters Tranga knows (in the download language)</param>
+    /// <param name="Downloaded">Chapters downloaded</param>
+    /// <param name="LastNewChapterUtc">When Tranga last found a new chapter (within the release log's year)</param>
+    public record MangaFilterFactsDto(uint? Year, string? OriginalLanguage, int Chapters, int Downloaded, DateTime? LastNewChapterUtc);
+
+    /// <summary>
+    /// Year, original language, chapter counts and last new chapter of every series, for filtering the library
+    /// </summary>
+    /// <response code="200">Manga.Key → facts</response>
+    [HttpGet("FilterFacts")]
+    [ProducesResponseType<Dictionary<string, MangaFilterFactsDto>>(Status200OK, "application/json")]
+    public async Task<Ok<Dictionary<string, MangaFilterFactsDto>>> GetFilterFacts()
+    {
+        CancellationToken ct = HttpContext.RequestAborted;
+        var mangas = await context.Mangas.AsNoTracking()
+            .Select(m => new { m.Key, m.Year, m.OriginalLanguage })
+            .ToListAsync(ct);
+        var counts = await context.Chapters.AsNoTracking()
+            .GroupBy(c => c.ParentMangaId)
+            .Select(g => new { MangaId = g.Key, Chapters = g.Count(), Downloaded = g.Count(c => c.Downloaded) })
+            .ToDictionaryAsync(x => x.MangaId, ct);
+        Dictionary<string, DateTime> lastFound = API.Downloads.ReleaseLog.All()
+            .GroupBy(e => e.MangaId)
+            .ToDictionary(g => g.Key, g => g.Max(e => e.FoundUtc));
+        return TypedResults.Ok(mangas.ToDictionary(m => m.Key, m => new MangaFilterFactsDto(m.Year, m.OriginalLanguage,
+            counts.TryGetValue(m.Key, out var c) ? c.Chapters : 0, counts.TryGetValue(m.Key, out var d) ? d.Downloaded : 0,
+            lastFound.TryGetValue(m.Key, out DateTime f) ? f : null)));
+    }
+
     /// <summary>
     /// Every series' alternative titles (for searching the library by any of its names)
     /// </summary>
