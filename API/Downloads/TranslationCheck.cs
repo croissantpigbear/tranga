@@ -43,9 +43,9 @@ public static class TranslationCheck
         {
             found.MangaUpdatesUrl = series["url"]?.Value<string>();
             found.OriginalStatus = series["status"]?.Value<string>()?.Trim();
-            (int? volumes, int? chapters, string? state) = TranslationWatch.ParseOriginalStatus(found.OriginalStatus);
-            found.OriginalVolumes = volumes;
-            found.OriginalChapters = chapters;
+            (int? originalVolumes, int? originalChapters, string? state) = TranslationWatch.ParseOriginalStatus(found.OriginalStatus);
+            found.OriginalVolumes = originalVolumes;
+            found.OriginalChapters = originalChapters;
             found.OriginalState = state ?? (series["completed"]?.Type == JTokenType.Boolean && series["completed"]!.Value<bool>() ? "complete" : null);
             found.TranslatedElsewhereChapter = series["latest_chapter"]?.Type is JTokenType.Integer or JTokenType.Float
                 && series["latest_chapter"]!.Value<double>() > 0 ? series["latest_chapter"]!.Value<double>() : null;
