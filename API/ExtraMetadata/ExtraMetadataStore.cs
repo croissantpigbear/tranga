@@ -100,7 +100,9 @@ public static class ExtraMetadataStore
             {
                 ("en", al?.TitleEnglish), ($"{nativeLanguage}-ro", al?.TitleRomaji), (nativeLanguage, al?.TitleNative)
             }
-            .Concat((al?.Synonyms ?? []).Select(t => ("un", (string?)t)))
+            .Concat((al?.Synonyms ?? [])
+                .Where(t => !IsOtherPartTitle(t, al?.TitleRomaji ?? al?.TitleEnglish, manga.Name))
+                .Select(t => ("un", (string?)t)))
             .Concat((mu?.Associated ?? []).Select(t => ("un", (string?)t)));
         int added = 0;
         foreach ((string language, string? title) in candidates)
@@ -145,6 +147,18 @@ public static class ExtraMetadataStore
             Log.Warn($"Couldn't save the details filled in for {manga.Name}: {result.exceptionMessage}");
         else
             Log.Info($"Filled in {string.Join(", ", filled)} for {manga.Name} from {(al is not null ? "AniList" : "MangaUpdates")}");
+    }
+
+    /// <summary>
+    /// AniList often files a whole franchise under one entry, listing every part as a synonym ("Gacha Gacha: Capsule",
+    /// "Gacha Gacha: Secret"). Such a "franchise title + subtitle" synonym belongs to this series only if it is its name;
+    /// otherwise it names another part and would make Tranga mistake that part for this series.
+    /// </summary>
+    internal static bool IsOtherPartTitle(string synonym, string? franchiseTitle, string seriesName)
+    {
+        string franchise = MangaContext.NormalizeTitle(franchiseTitle ?? ""), title = MangaContext.NormalizeTitle(synonym);
+        return franchise.Length > 0 && title.Length > franchise.Length && title.StartsWith(franchise)
+               && title != MangaContext.NormalizeTitle(seriesName);
     }
 
     public static ExtraMetadataData? Parse(string json)
