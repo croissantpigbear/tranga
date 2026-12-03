@@ -1,4 +1,4 @@
-﻿using Newtonsoft.Json.Linq;
+using Newtonsoft.Json.Linq;
 
 namespace API.Schema.LibraryContext.LibraryConnectors;
 
@@ -38,8 +38,43 @@ public sealed class Komga(string baseUrl, string auth) : LibraryConnector(Librar
             return [];
         }
 
+        // The response is an array of libraries: "[*].id" (a plain "id" matches nothing on an array, so no scan ever ran)
         JArray librariesJson = JArray.Parse(responseData);
-        return librariesJson.SelectTokens("id").Values<string>().ToList()!;
+        return librariesJson.SelectTokens("[*].id").Values<string>().OfType<string>().ToList();
+    }
+
+    /// <summary>A series in Komga</summary>
+    internal record KomgaSeries(string Id, string Name);
+
+    /// <summary>
+    /// Finds the Komga series with one of these titles (Komga's search, matched by name ignoring case, accents and
+    /// punctuation), or null
+    /// </summary>
+    internal async Task<KomgaSeries?> FindSeries(IEnumerable<string> titles, CancellationToken ct)
+    {
+        string[] all = titles.Where(t => !string.IsNullOrWhiteSpace(t)).Distinct().ToArray();
+        HashSet<string> wanted = all.Select(Kavita.NormalizeTitle).Where(t => t.Length > 0).ToHashSet();
+        if (wanted.Count == 0)
+            return null;
+        foreach (string query in all.Take(3))
+        {
+            HttpResponseMessage response = await _httpClient.GetAsync(BuildUri($"api/v1/series?search={Uri.EscapeDataString(query)}&size=20"), ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                Log.Debug($"Komga search for \"{query}\" failed: {(int)response.StatusCode}");
+                continue;
+            }
+            JObject result = JObject.Parse(await response.Content.ReadAsStringAsync(ct));
+            foreach (JToken series in result["content"] as JArray ?? new JArray())
+            {
+                string? id = series["id"]?.Value<string>();
+                string[] names = new[] { series["name"]?.Value<string>(), series["metadata"]?["title"]?.Value<string>() }
+                    .OfType<string>().ToArray();
+                if (id is not null && names.Any(n => wanted.Contains(Kavita.NormalizeTitle(n))))
+                    return new KomgaSeries(id, names[0]);
+            }
+        }
+        return null;
     }
 
     internal override async Task<bool> Test(CancellationToken ct)

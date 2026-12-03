@@ -120,36 +120,6 @@ public class Manga : Identifiable
         return publicationFolder;
     }
 
-    /// <summary>
-    /// Merges another Manga (MangaConnectorIds and Chapters)
-    /// </summary>
-    /// <param name="other">The other <see cref="Manga" /> to merge</param>
-    /// <param name="context"><see cref="MangaContext"/> to use for Database operations</param>
-    /// <returns>An array of <see cref="MoveFileOrFolderWorker"/> for moving <see cref="Chapter"/> to new Directory</returns>
-    public BaseWorker[] MergeFrom(Manga other, MangaContext context)
-    {
-        context.Mangas.Remove(other);
-        List<BaseWorker> newJobs = new();
-
-        this.MangaConnectorIds = this.MangaConnectorIds
-            .UnionBy(other.MangaConnectorIds, id => id.MangaConnectorName)
-            .ToList();
-
-        foreach (Chapter otherChapter in other.Chapters)
-        {
-            if (otherChapter.FullArchiveFilePath is not { } oldPath)
-                continue;
-            Chapter newChapter = new(this, otherChapter.ChapterNumber, otherChapter.VolumeNumber,
-                otherChapter.Title);
-            this.Chapters.Add(newChapter);
-            if (newChapter.FullArchiveFilePath is not { } newPath)
-                continue;
-            newJobs.Add(new MoveFileOrFolderWorker(newPath, oldPath));
-        }
-        
-        return newJobs.ToArray();
-    }
-
     public async Task<(MemoryStream stream, FileInfo fileInfo)?> GetCoverImage(string cachePath, CancellationToken ct)
     {
         string fullPath = Path.Join(cachePath, CoverFileNameInCache);

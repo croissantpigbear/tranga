@@ -51,6 +51,21 @@ public class MangaController(MangaContext context, ActionsContext actionsContext
     }
     
     /// <summary>
+    /// Every series' alternative titles (for searching the library by any of its names)
+    /// </summary>
+    /// <response code="200">Manga.Key → alternative titles (series without any are left out)</response>
+    [HttpGet("AltTitles")]
+    [ProducesResponseType<Dictionary<string, List<string>>>(Status200OK, "application/json")]
+    public async Task<Ok<Dictionary<string, List<string>>>> GetAllAltTitles()
+    {
+        var rows = await context.Mangas.AsNoTracking()
+            .Select(m => new { m.Key, Titles = m.AltTitles.Select(a => a.Title).ToList() })
+            .ToListAsync(HttpContext.RequestAborted);
+        return TypedResults.Ok(rows.Where(r => r.Titles.Count > 0)
+            .ToDictionary(r => r.Key, r => r.Titles.Distinct(StringComparer.OrdinalIgnoreCase).ToList()));
+    }
+
+    /// <summary>
     /// Returns all <see cref="Schema.MangaContext.Manga"/> that are being downloaded from at least one <see cref="API.MangaConnectors.MangaConnector"/>
     /// </summary>
     /// <response code="200"><see cref="MinimalManga"/> exert of <see cref="Schema.MangaContext.Manga"/>. Use <see cref="GetManga"/> for more information</response>
@@ -122,26 +137,26 @@ public class MangaController(MangaContext context, ActionsContext actionsContext
 
 
     /// <summary>
-    /// Merge two <see cref="Manga"/> into one. THIS IS NOT REVERSIBLE!
+    /// Merge two <see cref="Manga"/> into one. THIS IS NOT REVERSIBLE! The kept series gets the other's websites, names
+    /// (as alternative titles), links and missing details; the other's downloaded chapters are moved into its folder.
     /// </summary>
     /// <param name="MangaIdFrom"><see cref="Manga"/>.Key of <see cref="Manga"/> merging data from (getting deleted)</param>
     /// <param name="MangaIdInto"><see cref="Manga"/>.Key of <see cref="Manga"/> merging data into</param>
-    /// <response code="200"></response>
+    /// <response code="200">What was merged</response>
+    /// <response code="400">Both are the same series, or saving failed</response>
     /// <response code="404"><see cref="Manga"/> with <paramref name="MangaIdFrom"/> or <paramref name="MangaIdInto"/> not found</response>
     [HttpPost("{MangaIdFrom}/MergeInto/{MangaIdInto}")]
-    [ProducesResponseType(Status200OK)]
+    [ProducesResponseType<string>(Status200OK, "text/plain")]
+    [ProducesResponseType<string>(Status400BadRequest, "text/plain")]
     [ProducesResponseType<string>(Status404NotFound, "text/plain")]
-    public async Task<Results<Ok, NotFound<string>>> MergeIntoManga (string MangaIdFrom, string MangaIdInto)
+    public async Task<Results<Ok<string>, BadRequest<string>, NotFound<string>>> MergeIntoManga (string MangaIdFrom, string MangaIdInto)
     {
-        if (await context.MangaIncludeAll().FirstOrDefaultAsync(m => m.Key == MangaIdFrom, HttpContext.RequestAborted) is not { } from)
+        if (MangaIdFrom != MangaIdInto && !await context.Mangas.AnyAsync(m => m.Key == MangaIdFrom, HttpContext.RequestAborted))
             return TypedResults.NotFound(nameof(MangaIdFrom));
-        if (await context.MangaIncludeAll().FirstOrDefaultAsync(m => m.Key == MangaIdInto, HttpContext.RequestAborted) is not { } into)
+        if (MangaIdFrom != MangaIdInto && !await context.Mangas.AnyAsync(m => m.Key == MangaIdInto, HttpContext.RequestAborted))
             return TypedResults.NotFound(nameof(MangaIdInto));
-        
-        BaseWorker[] newJobs = into.MergeFrom(from, context);
-        Tranga.AddWorkers(newJobs);
-        
-        return TypedResults.Ok();
+        API.Library.MangaMerger.Result result = await API.Library.MangaMerger.Merge(context, MangaIdFrom, MangaIdInto, HttpContext.RequestAborted);
+        return result.Ok ? TypedResults.Ok(result.Message) : TypedResults.BadRequest(result.Message);
     }
 
     /// <summary>

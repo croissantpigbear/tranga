@@ -52,6 +52,9 @@ public static class TranslationWatch
         public DateTime? DroppedSinceUtc { get; set; }
         /// <summary>The user hid the warning (it shows again if the series stops looking dropped and later does again)</summary>
         public bool Dismissed { get; set; }
+        /// <summary>Other websites that have the series (see <see cref="ElsewhereFinder"/>)</summary>
+        public List<ElsewhereFinder.Alternative>? Alternatives { get; set; }
+        public DateTime? AlternativesCheckedUtc { get; set; }
     }
 
     public enum Verdict { None, Behind, Dropped }
@@ -261,9 +264,36 @@ public static class TranslationWatch
             bool wasDropped = previous?.DroppedSinceUtc is not null;
             found.DroppedSinceUtc = dropped ? previous?.DroppedSinceUtc ?? DateTime.UtcNow : null;
             found.Dismissed = dropped && wasDropped && previous!.Dismissed;
+            found.Alternatives = previous?.Alternatives;
+            found.AlternativesCheckedUtc = previous?.AlternativesCheckedUtc;
             _entries[mangaId] = found;
             Save();
             return dropped && !wasDropped;
+        }
+    }
+
+    /// <summary>Stores the websites found to have the series (creates the entry if the series wasn't checked yet)</summary>
+    public static void SetAlternatives(string mangaId, List<ElsewhereFinder.Alternative> alternatives)
+    {
+        lock (FileLock)
+        {
+            Load();
+            if (!_entries!.TryGetValue(mangaId, out Entry? e))
+                e = _entries[mangaId] = new Entry { CheckedUtc = DateTime.MinValue };
+            e.Alternatives = alternatives;
+            e.AlternativesCheckedUtc = DateTime.UtcNow;
+            Save();
+        }
+    }
+
+    /// <summary>Forgets a found website (once it's been added to the series)</summary>
+    public static void RemoveAlternative(string mangaId, string website)
+    {
+        lock (FileLock)
+        {
+            Load();
+            if (_entries!.TryGetValue(mangaId, out Entry? e) && e.Alternatives?.RemoveAll(a => a.Website == website) > 0)
+                Save();
         }
     }
 

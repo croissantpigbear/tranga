@@ -44,6 +44,22 @@ public class ExtraMetadataController(ExtraMetadataContext context, MangaContext 
     }
 
     /// <summary>
+    /// Content rating of every Manga whose rating is known (safe, suggestive, erotica, pornographic), e.g. for hiding
+    /// adult covers
+    /// </summary>
+    /// <response code="200">Manga.Key → rating</response>
+    [HttpGet("ContentRatings")]
+    [ProducesResponseType<Dictionary<string, string>>(Status200OK, "application/json")]
+    public async Task<Ok<Dictionary<string, string>>> GetContentRatings()
+    {
+        List<MangaExtraMetadata> rows = await context.Entries.AsNoTracking().ToListAsync(HttpContext.RequestAborted);
+        return TypedResults.Ok(rows
+            .Select(r => (r.MangaId, Rating: ExtraMetadataStore.Parse(r.Data)?.ContentRating))
+            .Where(x => !string.IsNullOrWhiteSpace(x.Rating))
+            .ToDictionary(x => x.MangaId, x => x.Rating!.ToLowerInvariant()));
+    }
+
+    /// <summary>
     /// Returns the stored extra details of one Manga
     /// </summary>
     /// <param name="MangaId">Manga.Key</param>

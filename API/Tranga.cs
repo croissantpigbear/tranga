@@ -242,7 +242,7 @@ public static class Tranga
     /// Fills metadata of an existing <paramref name="manga"/> that is still empty, using freshly retrieved <paramref name="from"/>.
     /// Existing values are never overwritten, collections are only filled when they are empty.
     /// </summary>
-    private static void FillMissingMetadata(MangaContext context, Manga manga, Manga from)
+    internal static void FillMissingMetadata(MangaContext context, Manga manga, Manga from)
     {
         if (manga.Year is null && from.Year is not null)
             context.Entry(manga).Property(m => m.Year).CurrentValue = from.Year;

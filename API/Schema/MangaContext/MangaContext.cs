@@ -160,10 +160,10 @@ public class MangaContext(DbContextOptions<MangaContext> options) : TrangaBaseCo
         Uri.TryCreate(url.Trim(), UriKind.Absolute, out Uri? uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
             ? uri.Host.ToLowerInvariant().Replace("www.", "") : null;
 
-    private static string NormalizeLink(string url) => url.Trim().TrimEnd('/').ToLowerInvariant().Replace("://www.", "://");
+    internal static string NormalizeLink(string url) => url.Trim().TrimEnd('/').ToLowerInvariant().Replace("://www.", "://");
 
     /// <summary>A link that identifies one series: a web address (MangaDex stores e.g. Kitsu as a bare number), not on a franchise-wide site</summary>
-    private static bool IsSeriesLink(string url) => LinkHost(url) is { Length: > 0 } host
+    internal static bool IsSeriesLink(string url) => LinkHost(url) is { Length: > 0 } host
         && !FranchiseLinkHosts.Any(h => host == h || host.EndsWith("." + h));
 
     /// <summary>New-style MangaUpdates ids (base-36, e.g. "j0k7owk") in the links. Every part of a franchise has its own.</summary>

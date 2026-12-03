@@ -80,4 +80,34 @@ public class SearchController(MangaContext context) : ControllerBase
 
         return TypedResults.Ok(result);
     }
+
+    /// <summary>
+    /// The titles behind a link to a series on MangaUpdates, AniList or MyAnimeList, to search the websites with
+    /// </summary>
+    /// <param name="url">e.g. https://anilist.co/manga/30013</param>
+    /// <response code="200">The title to search for, and others to try</response>
+    /// <response code="400">Not a MangaUpdates, AniList or MyAnimeList series link</response>
+    /// <response code="404">The series wasn't found there</response>
+    /// <response code="503">The site couldn't be reached</response>
+    [HttpGet("MetadataLink")]
+    [ProducesResponseType<API.ExtraMetadata.MetadataLinkResolver.Resolved>(Status200OK, "application/json")]
+    [ProducesResponseType<string>(Status400BadRequest, "text/plain")]
+    [ProducesResponseType<string>(Status404NotFound, "text/plain")]
+    [ProducesResponseType<string>(Status503ServiceUnavailable, "text/plain")]
+    public async Task<Results<Ok<API.ExtraMetadata.MetadataLinkResolver.Resolved>, BadRequest<string>, NotFound<string>, ProblemHttpResult>>
+        ResolveMetadataLink([FromQuery] string url)
+    {
+        if (string.IsNullOrWhiteSpace(url) || API.ExtraMetadata.MetadataLinkResolver.SourceOf(url) is null)
+            return TypedResults.BadRequest("Not a MangaUpdates, AniList or MyAnimeList series link.");
+        try
+        {
+            return await API.ExtraMetadata.MetadataLinkResolver.Resolve(url.Trim(), HttpContext.RequestAborted) is { } resolved
+                ? TypedResults.Ok(resolved)
+                : TypedResults.NotFound("That series wasn't found.");
+        }
+        catch (API.ExtraMetadata.ExtraMetadataFetcher.SourceUnavailableException e)
+        {
+            return TypedResults.Problem(e.Message, statusCode: Status503ServiceUnavailable);
+        }
+    }
 }

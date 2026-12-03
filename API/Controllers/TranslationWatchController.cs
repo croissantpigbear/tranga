@@ -40,10 +40,19 @@ public class TranslationWatchController(MangaContext mangaContext, ExtraMetadata
     /// <param name="CheckedUtc">Last check</param>
     /// <param name="DroppedSinceUtc">When it first looked dropped</param>
     /// <param name="Dismissed">The warning was hidden</param>
+    /// <param name="Alternatives">Other websites found to have the series, with how far they are</param>
+    /// <param name="AlternativesCheckedUtc">When other websites were last searched</param>
     public record TranslationWatchDto(string MangaId, string MangaName, string Verdict, string Reason, string? OriginalStatus,
         string? OriginalState, double? OriginalChapters, bool OriginalChaptersEstimated, double? TranslatedChapter, double? TrangaChapter,
         double? Gap, DateTime? LastTranslationUtc, string? LastTranslationBy, double? MonthsSinceTranslation, string? MangaUpdatesUrl,
-        DateTime CheckedUtc, DateTime? DroppedSinceUtc, bool Dismissed);
+        DateTime CheckedUtc, DateTime? DroppedSinceUtc, bool Dismissed, List<ElsewhereFinder.Alternative> Alternatives,
+        DateTime? AlternativesCheckedUtc);
+
+    /// <summary>A website to add to a series</summary>
+    /// <param name="Website">MangaConnector name</param>
+    /// <param name="IdOnSite">The series' id on that website</param>
+    /// <param name="Url">Its page</param>
+    public record AddWebsiteRequest(string Website, string IdOnSite, string? Url);
 
     /// <summary>Settings (leave a value out to keep it)</summary>
     /// <param name="Enabled">Check series automatically</param>
@@ -57,7 +66,8 @@ public class TranslationWatchController(MangaContext mangaContext, ExtraMetadata
         return new TranslationWatchDto(mangaId, name, a.Verdict.ToString(), a.Reason, e.OriginalStatus, e.OriginalState, a.OriginalChapters,
             a.OriginalChaptersEstimated, a.TranslatedChapter, e.TrangaChapter, a.Gap, e.LastTranslationUtc, e.LastTranslationBy,
             a.MonthsSinceTranslation is { } m ? Math.Round(m, 1) : null, e.MangaUpdatesUrl, e.CheckedUtc,
-            a.Verdict == TranslationWatch.Verdict.Dropped ? e.DroppedSinceUtc : null, e.Dismissed);
+            a.Verdict == TranslationWatch.Verdict.Dropped ? e.DroppedSinceUtc : null, e.Dismissed, e.Alternatives ?? [],
+            e.AlternativesCheckedUtc);
     }
 
     /// <summary>
@@ -137,6 +147,53 @@ public class TranslationWatchController(MangaContext mangaContext, ExtraMetadata
         }
         string name = await mangaContext.Mangas.AsNoTracking().Where(m => m.Key == MangaId).Select(m => m.Name).FirstAsync(ct);
         return TypedResults.Ok(ToDto(MangaId, name, TranslationWatch.Get(MangaId)!, TranslationWatch.GetSettings()));
+    }
+
+    /// <summary>
+    /// Searches the websites the series isn't on yet, and how far each has it (can take a minute)
+    /// </summary>
+    /// <param name="MangaId">Manga.Key</param>
+    /// <response code="200">The websites that have it, furthest first</response>
+    /// <response code="404">The series doesn't exist</response>
+    [HttpPost("{MangaId}/FindElsewhere")]
+    [ProducesResponseType<List<ElsewhereFinder.Alternative>>(Status200OK, "application/json")]
+    [ProducesResponseType<string>(Status404NotFound, "text/plain")]
+    public async Task<Results<Ok<List<ElsewhereFinder.Alternative>>, NotFound<string>>> FindElsewhere(string MangaId)
+    {
+        if (await ElsewhereFinder.Find(mangaContext, MangaId, HttpContext.RequestAborted) is not { } found)
+            return TypedResults.NotFound(nameof(MangaId));
+        TranslationWatch.SetAlternatives(MangaId, found);
+        return TypedResults.Ok(found);
+    }
+
+    /// <summary>
+    /// Adds a website to the series (set to download if the series has a download folder) and checks it for chapters
+    /// </summary>
+    /// <param name="MangaId">Manga.Key</param>
+    /// <param name="request"></param>
+    /// <response code="200">Added</response>
+    /// <response code="404">The series or the website doesn't exist</response>
+    /// <response code="409">The series is already on that website</response>
+    [HttpPost("{MangaId}/AddWebsite")]
+    [ProducesResponseType(Status200OK)]
+    [ProducesResponseType<string>(Status404NotFound, "text/plain")]
+    [ProducesResponseType<string>(Status409Conflict, "text/plain")]
+    public async Task<Results<Ok, NotFound<string>, Conflict<string>, ProblemHttpResult>> AddWebsite(string MangaId, [FromBody] AddWebsiteRequest request)
+    {
+        CancellationToken ct = HttpContext.RequestAborted;
+        if (await mangaContext.Mangas.Include(m => m.MangaConnectorIds).FirstOrDefaultAsync(m => m.Key == MangaId, ct) is not { } manga)
+            return TypedResults.NotFound(nameof(MangaId));
+        if (!Tranga.TryGetMangaConnector(request.Website, out API.MangaConnectors.MangaConnector? site))
+            return TypedResults.NotFound(nameof(request.Website));
+        if (manga.MangaConnectorIds.Any(id => id.MangaConnectorName == site.Name))
+            return TypedResults.Conflict($"The series is already on {site.Name}.");
+        MangaConnectorId<Manga> id = new(manga, site.Name, request.IdOnSite, request.Url, manga.LibraryId is not null);
+        manga.MangaConnectorIds.Add(id);
+        if (await mangaContext.Sync(ct, GetType(), "Add website") is { success: false } e)
+            return TypedResults.Problem(e.exceptionMessage, statusCode: Status500InternalServerError);
+        TranslationWatch.RemoveAlternative(MangaId, site.Name);
+        Tranga.AddWorker(new API.Workers.MangaDownloadWorkers.RetrieveMangaChaptersFromMangaconnectorWorker(id, Tranga.Settings.DownloadLanguage));
+        return TypedResults.Ok();
     }
 
     /// <summary>

@@ -36,6 +36,47 @@ public class CheckTranslationsWorker(TimeSpan? interval = null, IEnumerable<Base
         NotificationsContext = GetContext<NotificationsContext>(serviceScope);
     }
 
+    private const int FindElsewherePerRun = 3;
+    private static readonly TimeSpan FindElsewhereAgainAfter = TimeSpan.FromDays(7);
+
+    /// <summary>
+    /// Looks for series that look dropped or behind on the other websites; returns "Series: Website up to Ch. N" for
+    /// websites that are further than the series' own websites and weren't known before
+    /// </summary>
+    private async Task<List<string>> FindElsewhere(Dictionary<string, string> names, DateTime startedUtc)
+    {
+        TranslationWatch.Settings settings = TranslationWatch.GetSettings();
+        var flagged = TranslationWatch.All()
+            .Where(kv => names.ContainsKey(kv.Key))
+            .Select(kv => (Id: kv.Key, Entry: kv.Value, Verdict: TranslationWatch.Assess(kv.Value, settings, DateTime.UtcNow).Verdict))
+            .Where(x => x.Verdict != TranslationWatch.Verdict.None
+                        && (x.Entry.AlternativesCheckedUtc is null || DateTime.UtcNow - x.Entry.AlternativesCheckedUtc > FindElsewhereAgainAfter))
+            .OrderBy(x => x.Entry.AlternativesCheckedUtc ?? DateTime.MinValue)
+            .Take(FindElsewherePerRun)
+            .ToList();
+        List<string> news = [];
+        foreach (var (id, entry, _) in flagged)
+        {
+            if (DateTime.UtcNow - startedUtc > MaxRunTime || CancellationToken.IsCancellationRequested)
+                break;
+            try
+            {
+                if (await ElsewhereFinder.Find(MangaContext, id, CancellationToken) is not { } found)
+                    continue;
+                TranslationWatch.SetAlternatives(id, found);
+                HashSet<string> knownBefore = (entry.Alternatives ?? []).Select(a => a.Website).ToHashSet();
+                double here = entry.TrangaChapter ?? 0;
+                news.AddRange(found.Where(a => a.HighestChapter > here && !knownBefore.Contains(a.Website))
+                    .Select(a => $"{names[id]}: {a.Website} has up to Ch. {a.HighestChapter:0.##}"));
+            }
+            catch (Exception e) when (!CancellationToken.IsCancellationRequested)
+            {
+                Log.Warn($"Looking for {names[id]} on other websites failed: {e.Message}");
+            }
+        }
+        return news;
+    }
+
     protected override async Task<BaseWorker[]> DoWorkInternal()
     {
         TranslationWatch.Prune(await MangaContext.Mangas.Select(m => m.Key).ToListAsync(CancellationToken));
@@ -77,8 +118,25 @@ public class CheckTranslationsWorker(TimeSpan? interval = null, IEnumerable<Base
             }
         }
         Log.InfoFormat("Translation check: {0} of {1} due series checked; {2} newly look dropped.", checkedCount, due.Count, newlyDropped.Count);
-        if (newlyDropped.Count == 0)
+
+        // Series that look dropped or behind: look for them on the other websites (a few per run; each search takes a while)
+        List<string> foundElsewhere = await FindElsewhere(series.ToDictionary(s => s.Key, s => s.Name), now);
+
+        if (newlyDropped.Count == 0 && foundElsewhere.Count == 0)
             return [];
+        if (foundElsewhere.Count > 0)
+        {
+            string list = string.Join("; ", foundElsewhere.Take(8)) + (foundElsewhere.Count > 8 ? $"; and {foundElsewhere.Count - 8} more" : "");
+            string text = $"{list}. Add the website from the series page in Tranga.";
+            await NotificationsContext.Notifications.AddAsync(new Notification("Newer chapters on another website",
+                text.Length <= 512 ? text : text[..511] + "…"), CancellationToken);
+        }
+        if (newlyDropped.Count == 0)
+        {
+            if (await NotificationsContext.Sync(CancellationToken, GetType(), "Translation check") is { success: false } ex2)
+                Log.Error($"Failed to save notification: {ex2.exceptionMessage}");
+            return [];
+        }
 
         string names = string.Join(", ", newlyDropped.Take(10)) + (newlyDropped.Count > 10 ? $" and {newlyDropped.Count - 10} more" : "");
         string message = $"{names} {(newlyDropped.Count == 1 ? "looks" : "look")} dropped by translators: Japan is well ahead " +

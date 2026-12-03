@@ -72,6 +72,23 @@ public class ReadLinksController(LibraryContext libraryContext, MangaContext man
                     ? new ReadLinkDto("Kavita", "Open in Kavita", $"{baseUrl}/library/{series.LibraryId}/series/{series.Id}", true)
                     : new ReadLinkDto("Kavita", "Open Kavita", baseUrl, false));
             }
+            else if (connector is Komga komga)
+            {
+                Komga.KomgaSeries? series = null;
+                try
+                {
+                    using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    timeout.CancelAfter(TimeSpan.FromSeconds(10));
+                    series = await komga.FindSeries(titles, timeout.Token);
+                }
+                catch (Exception e) when (!ct.IsCancellationRequested)
+                {
+                    Log.Debug($"Couldn't look up {manga.Name} in Komga: {e.Message}");
+                }
+                links.Add(series is not null
+                    ? new ReadLinkDto("Komga", "Open in Komga", $"{baseUrl}/series/{Uri.EscapeDataString(series.Id)}", true)
+                    : new ReadLinkDto("Komga", "Find in Komga", $"{baseUrl}/search?q={Uri.EscapeDataString(manga.Name)}", false));
+            }
             else
             {
                 links.Add(new ReadLinkDto(connector.LibraryType.ToString(), $"Find in {connector.LibraryType}",

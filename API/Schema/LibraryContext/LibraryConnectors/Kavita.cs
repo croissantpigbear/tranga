@@ -147,7 +147,7 @@ public class Kavita(string baseUrl, string auth) : LibraryConnector(LibraryType.
         return (false, $"Kavita answered {(int)response.StatusCode}: {(text.Length > 200 ? text[..200] : text)}");
     }
 
-    private static string NormalizeTitle(string s) =>
+    internal static string NormalizeTitle(string s) =>
         System.Text.RegularExpressions.Regex.Replace(
             new string(s.Normalize(System.Text.NormalizationForm.FormD)
                 .Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark)
