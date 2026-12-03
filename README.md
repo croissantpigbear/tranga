@@ -51,8 +51,9 @@ Gotify/Ntfy/Pushover/webhooks), plus:
 - MangaDex stays built in. Series on the old built-in AsuraComic, Mangaworld and Weeb Central connectors move to the matching uploaded module by themselves.
 
 **Downloading**
-- **Download queue:** series download one after another in the order you added them, not all mixed up.
-  Reorder the queue, pause one series or pause everything (Activity → Download queue).
+- **Download queue:** one list per website, each downloading its series one after another, with a progress bar for each
+  chapter downloading now. Keep it in the order you added series, or sort it **A–Z**, **fewest chapters left** or **most
+  chapters left**. Reorder it, pause one series or pause everything (Activity → Download queue).
 - **Failed downloads are handled:** Tranga retries after 5 min, 30 min, 2 h and 12 h, then gives up. If the series is also
   on another website, it switches to that one, and it can notify you. Failed chapters are listed at the top of Activity → Download queue, with a Retry button.
 - **Page-level retries:** a broken page is retried on its own, and pages that worked are kept for the next try.
@@ -66,20 +67,42 @@ Gotify/Ntfy/Pushover/webhooks), plus:
 - **Import existing folders:** add series you already have on disk. Tranga recognises the chapters that are already there and only downloads the missing ones.
 - **Series list (CSV):** export every series to a spreadsheet, and **add many series at once** from a list: links, titles, or a list exported from another Tranga.
 - **Same name, different series:** "Title" and "Title [R18]", coloured editions, or two different series with exactly the same name are kept apart, each in its own folder.
+- **Parts of a franchise stay separate:** sequels and side stories (e.g. *Gacha Gacha ~Capsule~* and *Gacha Gacha - Secret*)
+  share AniList and MyAnimeList entries, so Tranga relies on MangaUpdates, which lists each part separately, and on exact names instead.
+- **Possible duplicates:** a page listing series that look like the same one (e.g. added from two websites under different
+  names), so you can **merge** them or mark them as not duplicates (Settings → Maintenance). Merging moves the other
+  series' websites and downloaded chapters into the one you keep; files are never deleted.
+- **Add by MangaUpdates, AniList or MyAnimeList link:** paste the link in Add manga, and Tranga searches all your websites for that series' title.
 - **Release calendar:** new chapters by day, and when each series' next chapter is likely.
 - Delete single chapter files, see file sizes and disk use, rename series folders with a naming scheme.
+
+**Knowing when a series is in trouble**
+- **Dropped translations:** once a week per series, Tranga compares how far the series is in Japan (MangaUpdates) with
+  the translation, and when anyone last released a translated chapter. When Japan is well ahead (10 chapters by default)
+  and nothing has been translated for months (3 by default), the series is flagged: a warning on its page, a badge on
+  its cover, a **Translation** filter on the home page, and a notification. Series on hiatus in Japan aren't flagged.
+- **Find newer chapters elsewhere:** for flagged series, Tranga searches your other websites and shows how far each one
+  has it (e.g. "MangaKatana: up to Ch. 861"), with an **Add website** button. It also tells you when another website has
+  newer chapters than yours.
+- **Official English releases:** when MangaDex lists an official release (and usually removes the fan translation), the
+  series is flagged too, and so are chapters that disappear from MangaDex.
 
 **Details and reading apps**
 - Series details from **AniList**, **MangaUpdates** and **MangaDex**: alternative titles, writers and artists, publisher, genres, rating, status, content rating.
 - Full **ComicInfo.xml** in every chapter, so Kavita and Komga show proper details. Existing chapters can be updated in one go.
 - **Kavita covers:** Tranga's covers are sent to Kavita automatically.
+- **Open in Kavita / Komga** from a series page goes straight to that series. If Kavita or Komga is only reachable
+  inside Docker (e.g. `http://kavita:5000`), set an **address for links** in Settings → Libraries.
+- Details of series still running in Japan are refreshed about once a month.
 
 **Peace of mind**
 - **Optional login**, off by default, switched on in Settings → Login. Includes API keys for other apps.
 - **Daily backups** of the database and settings, with their status shown in Settings → Maintenance.
 - **Settings backup and restore:** one `.zip` to move Tranga's settings and modules to another server.
-- **Activity page:** what Tranga did, what's running, live logs (downloadable), the queue and failed downloads.
-- Works on phones, has light and dark modes, and applies settings straight away without a restart.
+- **Activity page:** what Tranga did, all jobs running or scheduled, live logs (downloadable), the queue and failed downloads.
+- Works on phones, has light and dark modes, and applies settings straight away without a restart. Activity and
+  Settings have a menu on the left that stays in view as you scroll.
+- **Adult covers:** show them, blur them until clicked, or always blur them (Settings → Appearance, per browser).
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -283,7 +306,12 @@ then add the matching result. The chapters already in the folder count as downlo
 | I want to… | Go to |
 |---|---|
 | See what Tranga did, what's running, logs | **Activity** (top right) |
-| Pause all downloads, reorder series, see failed chapters | **Activity → Download queue** |
+| Pause all downloads, sort or reorder the queue, see failed chapters and download progress | **Activity → Download queue** |
+| See series whose translation looks dropped | Home → **Filter → Translation**, or **Settings → Downloads → Dropped translations** |
+| Find a series on another website with newer chapters | The series page → translation warning → **Search other websites** |
+| Find and merge series added twice | **Settings → Maintenance → Possible duplicates** |
+| Find series added by accident | Home → **Filter → Downloading → Not downloading** |
+| Blur adult covers | **Settings → Appearance** |
 | See new chapters by day, and what's coming | **Calendar** (top right) |
 | Skip early chapters of a series | The series page → **Download** card → **Start from chapter** |
 | Choose which website a series prefers | The series page → **Download** card → ☆ next to a website |
@@ -460,6 +488,9 @@ Activity → Logs → **Download** saves the log to a file you can share when as
 | A website returns 403 / Cloudflare errors | Add FlareSolverr: uncomment the `flaresolverr` service and `FLARESOLVERR_URL` in the compose file, then `docker compose up -d`. |
 | Search finds nothing on an FMD2 site | Use **Test** on the More websites page with a manga link. Some sites need their **title list** built first (button on the same page). Or paste the manga's link in the search box instead. |
 | Kavita doesn't show new chapters or covers | Kavita's library must point to the same real folder. Check the connection in Settings → Libraries (**Test**). |
+| "Open in Kavita" opens a page that doesn't load | Tranga reaches Kavita by an address only Docker knows. Set **Address for links** under the Kavita server in Settings → Libraries to the address you use in your browser. |
+| Two different series were merged into one when adding | Update Tranga-Plus (this was fixed for parts of a franchise). Remove the wrong website from the series (series page → Download card) and add the other series again. |
+| A series is flagged as dropped but isn't | Open its page: the warning shows the numbers it used. **Check again**, or **Hide this**. You can change how many chapters and months count in Settings → Downloads. |
 | Settings → Maintenance says "No backup folder is connected" | You're using an old compose file. Get the new one (it has the `backups` folder). Backup messages are in the `tranga-pg` log: `docker logs tranga-pg \| grep backup`. |
 | "Max worker concurrency reached" in the log | Normal: Tranga is busy and jobs wait their turn. Raise the limit in Settings → Performance if your computer can handle it. |
 | Locked out of the login | See [Forgot your password?](#switch-the-login-on) |
@@ -513,6 +544,7 @@ Most of these are better changed in the website's Settings, where changes apply 
 | `ALWAYS_INCLUDE_VOLUME_IN_FILENAME` | `false` | Always put a volume in file names (`Vol. 0` if unknown) |
 | `HOURS_BETWEEN_NEW_CHAPTERS_CHECK` | `3` | Default for the new-chapter check (Settings → Schedules overrides it) |
 | `MINUTES_BETWEEN_NOTIFICATIONS` | `1` | Default for sending notifications (Settings → Schedules overrides it) |
+| `JIKAN_BASE_URL` | `https://api.tenrai.org/v1/` | MyAnimeList details service (the public Jikan API closed in October 2026); point it at your own Jikan if you run one |
 | `PORT` | `6531` | API port inside the container (don't change) |
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
@@ -525,6 +557,9 @@ Most of these are better changed in the website's Settings, where changes apply 
 
 - API: [croissantpigbear/tranga](https://github.com/croissantpigbear/tranga), branch **`tranga-plus`**
 - Website: [croissantpigbear/tranga-website](https://github.com/croissantpigbear/tranga-website), branch **`tranga-plus`**
+- Forked from [C9Glax/tranga](https://github.com/C9Glax/tranga) and [C9Glax/tranga-website](https://github.com/C9Glax/tranga-website).
+  Fixes from upstream `main` are brought over when they fit; the upstream `external-connectors` branch is a separate
+  rewrite (several services, a new database) and isn't merged.
 
 Each push to `tranga-plus` runs the unit tests (`Tests/`, xUnit) and, if they pass, builds and publishes
 `ghcr.io/croissantpigbear/tranga-api:latest` and `ghcr.io/croissantpigbear/tranga-website:latest` for amd64 and arm64
