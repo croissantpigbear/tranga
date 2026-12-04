@@ -7,8 +7,9 @@ namespace API.LuaModules;
 /// <summary>
 /// FMD2's MODULE.Storage: values a module keeps between calls (e.g. MangaFire remembers in GetInfo which chapter list
 /// it used, and needs it again when the pages are fetched). Kept per module id and saved to lua/storage.json so it
-/// survives restarts. FMD2 forgets it when the program closes; Tranga runs for weeks, so a value is forgotten 24 hours
-/// after it was set (Hitomi caches its image server settings, which change, and would otherwise use them for weeks).
+/// survives restarts. FMD2 forgets it when the program closes; Tranga runs for weeks, so values are forgotten after a
+/// while: short ones (settings such as MangaFire's "chapters"/"official") 24 hours after they were set, large ones
+/// (a cached copy of a downloaded file, such as Hitomi's gg.js, which changes every hour) after 5 minutes.
 /// </summary>
 internal static class LuaModuleStorage
 {
@@ -19,6 +20,9 @@ internal static class LuaModuleStorage
     private static readonly Lock FileLock = new();
     private static ConcurrentDictionary<string, ConcurrentDictionary<string, string>>? _values;
     private static readonly TimeSpan MaxAge = TimeSpan.FromHours(24);
+    /// <summary>Values this long are cached downloads rather than settings</summary>
+    private const int LargeValue = 1024;
+    private static readonly TimeSpan MaxAgeLarge = TimeSpan.FromMinutes(5);
     /// <summary>When each value was set ("module\nkey"); values read from the file count from the file's last change</summary>
     private static readonly ConcurrentDictionary<string, DateTime> SetAt = new();
     private static DateTime _loadedFileTime = DateTime.UtcNow;
@@ -57,7 +61,7 @@ internal static class LuaModuleStorage
         if (!Values.TryGetValue(moduleId, out ConcurrentDictionary<string, string>? values) || !values.TryGetValue(key, out string? value))
             return "";
         DateTime setAt = SetAt.GetOrAdd($"{moduleId}\n{key}", _loadedFileTime);
-        if (DateTime.UtcNow - setAt <= MaxAge)
+        if (DateTime.UtcNow - setAt <= (value.Length >= LargeValue ? MaxAgeLarge : MaxAge))
             return value;
         // Too old: forgotten (the module fetches it again)
         values.TryRemove(key, out _);
