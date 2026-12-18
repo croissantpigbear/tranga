@@ -94,6 +94,24 @@ public class RetrieveMangaChaptersFromMangaconnectorWorker(MangaConnectorId<Mang
             }
         }
         
+        // A chapter link's key comes from the website and the chapter's id there, so it's unique across all series.
+        // Skip links that already belong to a different chapter (the website renumbered a chapter, the same series
+        // is in Tranga twice, or a website reuses chapter ids); adding them again fails the whole save.
+        allChapters = allChapters.DistinctBy(c => c.chapterId.Key).ToArray();
+        string[] linkKeys = allChapters.Select(c => c.chapterId.Key).ToArray();
+        Dictionary<string, string> linkedTo = await MangaContext.MangaConnectorToChapter.AsNoTracking()
+            .Where(l => linkKeys.Contains(l.Key))
+            .Select(l => new { l.Key, l.ObjId })
+            .ToDictionaryAsync(l => l.Key, l => l.ObjId, CancellationToken);
+        (Chapter chapter, MangaConnectorId<Chapter> chapterId)[] taken = allChapters
+            .Where(c => linkedTo.TryGetValue(c.chapterId.Key, out string? objId) && objId != c.chapter.Key).ToArray();
+        if (taken.Length > 0)
+        {
+            Log.Warn($"{manga.Name}: skipped {taken.Length} chapter(s) from {mangaConnector.Name} whose link already belongs to another chapter " +
+                     $"(e.g. Ch.{taken[0].chapter.ChapterNumber}, id {taken[0].chapterId.IdOnConnectorSite}).");
+            allChapters = allChapters.Except(taken).ToArray();
+        }
+
         // Filter for new Chapters
         List<(Chapter chapter, MangaConnectorId<Chapter> chapterId)> newChapters = allChapters.Where<(Chapter chapter, MangaConnectorId<Chapter> chapterId)>(ch =>
             manga.Chapters.All(c => c.Key != ch.chapter.Key)).ToList();
