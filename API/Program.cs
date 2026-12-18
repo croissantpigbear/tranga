@@ -107,7 +107,10 @@ NpgsqlConnectionStringBuilder connectionStringBuilder = new()
     ReadBufferSize = 65536,
     WriteBufferSize = 65536,
     CommandTimeout = Constants.PostgresCommandTimeout,
-    ApplicationName = "Tranga"
+    ApplicationName = "Tranga",
+    // Parallel queries need shared memory, and Docker gives Postgres only 64 MB of it by default.
+    // Tranga's queries are small, so running them single-threaded avoids "could not resize shared memory segment".
+    Options = "-c max_parallel_workers_per_gather=0"
 };
 
 builder.Services.AddDbContext<MangaContext>(options =>
